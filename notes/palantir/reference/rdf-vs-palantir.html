@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Đối chiếu RDF/OWL ↔ Palantir · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Reference · Đối chiếu</div>
+  <h1>RDF/OWL ↔ Palantir</h1>
+  <p class="subtitle">Điểm neo từ Tuần 1-6 sang khái niệm Foundry, và chỗ phép so sánh không còn đúng. Bảng này là tổng hợp của khoá học, không phải bảng chính thức của Palantir.</p>
+</header>
+
+<table>
+  <tr><th>RDF/OWL</th><th>Palantir</th><th>Khác ở đâu</th><th>Bài</th></tr>
+  <tr><td><code>owl:Class</code></td><td>Object type</td><td>Gắn với backing datasource; không có suy luận phân lớp</td><td><a href="../lessons/0001-mot-dong-mot-object.html">0001</a></td></tr>
+  <tr><td>Individual + IRI</td><td>Object + primary key</td><td>PK bắt buộc unique, kiểm tra cứng; OWL không giả định Unique Name Assumption</td><td><a href="../lessons/0001-mot-dong-mot-object.html">0001</a></td></tr>
+  <tr><td><code>rdfs:label</code></td><td>Title key</td><td>Gần tương đương</td><td><a href="../lessons/0001-mot-dong-mot-object.html">0001</a></td></tr>
+  <tr><td>Data property</td><td>Property</td><td>Thuộc về một object type; có kiểu như time series, geo, media</td><td><a href="../lessons/0001-mot-dong-mot-object.html">0001</a></td></tr>
+  <tr><td><code>owl:ObjectProperty</code></td><td>Link type</td><td>Luôn hai chiều; cardinality khai báo; 1:1 không enforce</td><td><a href="../lessons/0004-link-types.html">0004</a></td></tr>
+  <tr><td><code>owl:inverseOf</code></td><td>Hai phía của cùng link type</td><td>Không cần khai báo</td><td><a href="../lessons/0004-link-types.html">0004</a></td></tr>
+  <tr><td>N-ary relation pattern</td><td>Object-backed link</td><td>Object ở giữa có PK và property riêng</td><td><a href="../lessons/0004-link-types.html">0004</a></td></tr>
+  <tr><td><code>rdfs:subClassOf</code></td><td>Interface</td><td>Mô tả hình dạng chung; không có kế thừa nhiều tầng hay suy luận</td><td><a href="../lessons/0004-link-types.html">0004</a></td></tr>
+  <tr><td>SHACL</td><td>Data expectations, submission criteria</td><td>Cùng tinh thần closed-world, nhưng nằm ở nhiều tầng khác nhau</td><td><a href="../lessons/0003-transform-va-expectations.html">0003</a>, <a href="../lessons/0007-action-types.html">0007</a></td></tr>
+  <tr><td>Versioning ontology (Git)</td><td>Dataset transactions, branches</td><td>Version cả <em>dữ liệu</em>, không chỉ schema; dataset branch không merge được</td><td><a href="../lessons/0002-sync-va-transaction.html">0002</a></td></tr>
+  <tr><td>Nạp ABox vào triple store</td><td>Funnel (changelog → merge → index → hydrate)</td><td>Incremental, ghép edits theo PK</td><td><a href="../lessons/0005-funnel-indexing.html">0005</a></td></tr>
+  <tr><td>(không có)</td><td>User edits + conflict resolution</td><td>OWL không nói dữ liệu đến từ đâu hay ai thắng khi xung đột</td><td><a href="../lessons/0006-user-edits.html">0006</a></td></tr>
+  <tr><td>(không có)</td><td>Action type</td><td>Thay đổi có tham số, điều kiện, writeback, log. Khác biệt lớn nhất</td><td><a href="../lessons/0007-action-types.html">0007</a></td></tr>
+  <tr><td>(không có)</td><td>Markings, policies</td><td>Phân quyền gắn với lineage</td><td><a href="../lessons/0008-security.html">0008</a></td></tr>
+  <tr><td>GraphRAG (Tuần 5)</td><td>Chatbot tools: object query + action</td><td>LLM không chỉ đọc mà còn hành động qua action có kiểm soát</td><td><a href="../lessons/0009-agent-tools.html">0009</a></td></tr>
+  <tr><td>Reasoner (HermiT)</td><td>(không có)</td><td>Foundry không suy luận ngầm; mọi thứ tính trong pipeline hoặc function</td><td>—</td></tr>
+</table>
+
+<p>Ontology OWL bạn đã dựng vẫn hữu ích làm <strong>mô hình khái niệm</strong> (chọn object type, link type, đặt tên). Phần OWL không có (datasource, primary key, edits, action, security) mới là phần tốn công nhất khi làm ontology vận hành.</p>
+<p class="cite">"The Ontology is not a semantic layer." (<a href="https://www.palantir.com/docs/foundry/getting-started/foundry-platform-summary-llm/">Foundry platform summary for LLMs</a>)</p>
+</main>
+</body>
+</html>

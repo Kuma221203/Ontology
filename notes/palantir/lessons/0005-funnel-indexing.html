@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0005 · Funnel: dữ liệu vào Ontology · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0005 · Data → Ontology · Indexing</div>
+  <h1>Funnel: dữ liệu đi vào Ontology</h1>
+  <p class="subtitle">Khi dataset clean có phiên bản mới, cái gì thật sự xảy ra để object trên màn hình thay đổi.</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> giải thích 4 bước của Funnel, tính changelog (added / modified / deleted) giữa hai phiên bản dataset theo primary key, và quyết định khi nào phải index lại toàn bộ.</p>
+
+<details class="recall">
+  <summary>Ôn bài 0002: transaction nào thay toàn bộ nội dung dataset, transaction nào chỉ thêm?</summary>
+  <p>SNAPSHOT thay toàn bộ; APPEND chỉ thêm file mới. Bài này cho thấy vì sao khác biệt đó ảnh hưởng tới chi phí index.</p>
+</details>
+
+<h2>1. Bên trong backend Ontology</h2>
+<p class="cite">(<a href="https://www.palantir.com/docs/foundry/object-backend/overview/">Ontology architecture</a>)</p>
+<table>
+  <tr><th>Thành phần</th><th>Vai trò</th></tr>
+  <tr><td>Ontology Metadata Service</td><td><em>"defines the set of ontological entities"</em>: object, link, action types</td></tr>
+  <tr><td>Object Set Service</td><td><em>"the service responsible for serving reads from the Ontology"</em></td></tr>
+  <tr><td>Actions</td><td><em>"responsible for applying user edits to object databases"</em></td></tr>
+  <tr><td>Object Data Funnel</td><td><em>"responsible for orchestrating data writes into the Ontology"</em></td></tr>
+</table>
+<p>Kho lưu là Object Storage V2. OSv1 (Phonograph) là bản legacy và <em>"will be unavailable after June 30, 2026"</em>. Một số giới hạn của OSv2: tối đa 2000 property mỗi object type, và mỗi action sửa tối đa 10.000 object.</p>
+
+<h2>2. Funnel batch: 4 bước</h2>
+<p class="cite">(<a href="https://www.palantir.com/docs/foundry/object-indexing/funnel-batch-pipelines/">Funnel batch pipelines</a>)</p>
+<div class="flow">
+  <span class="hl">Changelog</span><i>→</i><span class="hl">Merge changes</span><i>→</i><span>Indexing</span><i>→</i><span>Hydration</span>
+</div>
+<ol>
+  <li><strong>Changelog</strong>: tính phần khác biệt của datasource khi có transaction mới.</li>
+  <li><strong>Merge changes</strong>: <em>"any recent user edits coming from Actions are joined by the object type's primary key."</em> Đây là lý do primary key phải deterministic.</li>
+  <li><strong>Indexing</strong>: chuyển dữ liệu sang định dạng của object database.</li>
+  <li><strong>Hydration</strong>: nạp index lên các node phục vụ truy vấn.</li>
+</ol>
+<p>Funnel index incremental theo mặc định. Nhưng index lại toàn bộ khi số dòng đổi vượt ngưỡng: <em>"The default threshold is set to 80% of rows changed in the same transaction."</em> Ngoài ra <em>"Views with deletion columns are always fully reindexed."</em></p>
+
+<div class="aside"><strong>Suy luận từ cơ chế trên, không có trong docs:</strong> pipeline nào ghi SNAPSHOT toàn bộ mỗi lần nhưng thực chất chỉ đổi vài dòng thì vẫn index incremental, vì Funnel tự tính diff. Còn pipeline đổi một cột cho <em>mọi</em> dòng (ví dụ thêm cột <code>refreshed_at = now()</code>) sẽ gây index lại toàn bộ mỗi lần chạy.</div>
+
+<h2>3. Funnel streaming</h2>
+<p class="cite">(<a href="https://www.palantir.com/docs/foundry/object-indexing/funnel-streaming-pipelines/">Funnel streaming pipelines</a>)</p>
+<ul>
+  <li>Độ trễ index <em>"on the order of seconds or minutes"</em>.</li>
+  <li>Dùng chiến lược <em>"most recent update wins"</em>.</li>
+  <li><em>"User edits are not supported on streaming object types."</em> Sản lượng chuyền đến từ stream thì không sửa tay được; property cần sửa tay phải nằm ở object type khác.</li>
+</ul>
+<p>Với CDC, nhớ lại bài 0002: Object Storage V2 <em>"indexes data based on the order it arrives"</em> và bỏ qua cột ordering. Bản ghi đến sai thứ tự có thể làm Ontology hiển thị giá trị cũ. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-integration/change-data-capture/">Change data capture</a>)</span></p>
+
+<h2>4. Luyện tập</h2>
+<div class="quiz" data-key="2,1,3,0,2">
+  <div class="q">
+    <p><strong>1.</strong> Bước nào của Funnel ghép user edits vào dữ liệu theo primary key?</p>
+    <div class="opts">
+      <button>Bước Changelog</button>
+      <button>Bước Indexing</button>
+      <button>Bước Merge</button>
+      <button>Bước Hydration</button>
+    </div>
+    <div class="why">Merge changes: edits từ Actions được join theo primary key, trước khi index.</div>
+  </div>
+  <div class="q">
+    <p><strong>2.</strong> Một transaction đổi status của 90% CutLot. Funnel làm gì?</p>
+    <div class="opts">
+      <button>Chỉ index phần thay đổi</button>
+      <button>Index lại toàn bộ object</button>
+      <button>Bỏ qua transaction quá lớn</button>
+      <button>Báo lỗi và dừng lại</button>
+    </div>
+    <div class="why">Vượt ngưỡng mặc định 80% số dòng đổi trong một transaction thì Funnel index lại toàn bộ.</div>
+  </div>
+  <div class="q">
+    <p><strong>3.</strong> Object type <code>LineOutput</code> lấy dữ liệu từ stream. Tổ trưởng muốn sửa tay sản lượng một giờ. Được không?</p>
+    <div class="opts">
+      <button>Được, edit thắng mọi cập nhật</button>
+      <button>Được, nhưng chỉ khi trên OSv1</button>
+      <button>Được, nếu bật most recent value</button>
+      <button>Không được, streaming không nhận edit</button>
+    </div>
+    <div class="why">Streaming object types không hỗ trợ user edits. Tách phần cần sửa tay sang object type khác (ví dụ <code>OutputAdjustment</code>).</div>
+  </div>
+  <div class="q">
+    <p><strong>4.</strong> CDC từ MES: bản ghi ordering 105 đến trước, bản ordering 98 đến sau. Ontology (OSv2) hiển thị gì?</p>
+    <div class="opts">
+      <button>Giá trị của bản 98</button>
+      <button>Giá trị của bản 105</button>
+      <button>Hiện cả hai giá trị</button>
+      <button>Không hiển thị bản nào</button>
+    </div>
+    <div class="why">Ontology bỏ qua cột ordering và index theo thứ tự đến, nên bản 98 (cũ hơn) thắng. Cần đảm bảo nguồn gửi đúng thứ tự.</div>
+  </div>
+  <div class="q">
+    <p><strong>5.</strong> Vì sao OSv1 không còn là lựa chọn cho dự án mới?</p>
+    <div class="opts">
+      <button>Không hỗ trợ object type nào</button>
+      <button>Chỉ dùng được cho streaming thôi</button>
+      <button>Legacy, ngừng khả dụng giữa 2026</button>
+      <button>Chỉ dành cho dữ liệu nhỏ</button>
+    </div>
+    <div class="why">Docs: OSv1 là legacy và "will be unavailable after June 30, 2026".</div>
+  </div>
+</div>
+
+<h2>5. Thực hành: mini-Funnel bước Changelog</h2>
+<p>Hai phiên bản của dataset <code>clean_cut_lot</code> (PK <code>cut_lot_id</code>):</p>
+<table>
+  <tr><th>v1</th><th>v2</th></tr>
+  <tr><td>CL-01 CUT L01<br>CL-02 CUT L01<br>CL-03 SEWING L02<br>CL-04 SEWING L03<br>CL-05 DONE L03</td>
+      <td>CL-01 SEWING L02<br>CL-02 CUT L01<br>CL-03 SEWING L02<br>CL-05 DONE L03<br>CL-06 CUT L04</td></tr>
+</table>
+<ol>
+  <li><code>changelog(old, new, pk)</code>: trả về dict <code>added</code>, <code>modified</code>, <code>deleted</code> (list PK).</li>
+  <li><code>reindex_mode(log, new, threshold=0.8)</code>: tỷ lệ = số PK trong changelog / số dòng của bản mới; ≥ ngưỡng thì <code>FULL</code>.</li>
+  <li>Thử tiếp v3 = v2 với mọi status đổi thành <code>QC</code>.</li>
+</ol>
+<p class="cite">Cách tính tỷ lệ ở đây là đơn giản hoá; docs chỉ nói "80% of rows changed in the same transaction".</p>
+
+<details class="recall">
+  <summary>Kết quả mong đợi và lời giải (mở sau khi tự làm)</summary>
+  <pre><code>{'added': ['CL-06'], 'modified': ['CL-01'], 'deleted': ['CL-04']} ('INCREMENTAL', 0.6)
+{'added': [], 'modified': ['CL-01', 'CL-02', 'CL-03', 'CL-05', 'CL-06'], 'deleted': []} ('FULL', 1.0)</code></pre>
+  <pre><code>import pandas as pd
+
+def changelog(old, new, pk):
+    m = old.merge(new, on=pk, how="outer", suffixes=("_old", "_new"), indicator=True)
+    added = m[m._merge == "right_only"][pk].tolist()
+    deleted = m[m._merge == "left_only"][pk].tolist()
+    both = m[m._merge == "both"]
+    cols = [c for c in new.columns if c != pk]
+    changed = both[[not all(r[f"{c}_old"] == r[f"{c}_new"] for c in cols) for _, r in both.iterrows()]]
+    return {"added": added, "modified": changed[pk].tolist(), "deleted": deleted}
+
+def reindex_mode(log, new, threshold=0.8):
+    n = sum(len(v) for v in log.values())
+    ratio = n / max(len(new), 1)
+    return ("FULL" if ratio &gt;= threshold else "INCREMENTAL"), round(ratio, 2)
+
+v1 = pd.DataFrame({"cut_lot_id": ["CL-01", "CL-02", "CL-03", "CL-04", "CL-05"],
+                   "status": ["CUT", "CUT", "SEWING", "SEWING", "DONE"],
+                   "line_id": ["L01", "L01", "L02", "L03", "L03"]})
+v2 = pd.DataFrame({"cut_lot_id": ["CL-01", "CL-02", "CL-03", "CL-05", "CL-06"],
+                   "status": ["SEWING", "CUT", "SEWING", "DONE", "CUT"],
+                   "line_id": ["L02", "L01", "L02", "L03", "L04"]})
+log = changelog(v1, v2, "cut_lot_id"); print(log, reindex_mode(log, v2))
+v3 = v2.assign(status="QC")
+log = changelog(v2, v3, "cut_lot_id"); print(log, reindex_mode(log, v3))</code></pre>
+</details>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính: <a href="https://www.palantir.com/docs/foundry/object-indexing/funnel-batch-pipelines/">Funnel batch pipelines</a>. Sau đó: <a href="https://www.palantir.com/docs/foundry/object-backend/overview/">Ontology architecture</a>.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ? Hỏi Claude trong phiên học. Dán code phần thực hành để được nhận xét.</div>
+
+<nav class="lesson-nav">
+  <a href="0004-link-types.html">← 0004 · Link types</a>
+  <a href="0006-user-edits.html">0006 · User edits và conflict resolution →</a>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

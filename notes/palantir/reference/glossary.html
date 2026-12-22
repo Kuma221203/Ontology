@@ -58,7 +58,103 @@
   <dd>OSv2 là nơi lưu và index object. Funnel là pipeline nạp dữ liệu từ datasource vào đó; trên OSv2, primary key trùng làm Funnel lỗi và build thất bại.</dd>
 </dl>
 
-<p class="cite">Nguồn: <a href="https://www.palantir.com/docs/foundry/object-link-types/object-types-overview/">Object types overview</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/create-object-type/">Create an object type</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/properties-overview/">Properties overview</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/create-link-type/">Create a link type</a></p>
+<h2>Ingestion và dataset <span class="cite">(bài <a href="../lessons/0002-sync-va-transaction.html">0002</a>, <a href="../lessons/0003-transform-va-expectations.html">0003</a>)</span></h2>
+<dl class="glossary">
+  <dt>Source</dt>
+  <dd>Một kết nối tới một hệ thống ngoài (ERP, MES, thư mục file).</dd>
+  <dt>File batch sync · Table batch sync</dt>
+  <dd>Kéo file không schema / bảng có schema vào dataset. Lỗi giữa chừng thì không commit gì.</dd>
+  <dt>Incremental sync</dt>
+  <dd>Cập nhật theo một cột chỉ tăng. Nếu cột đó là id, sẽ không thấy UPDATE trên dòng cũ (suy luận).</dd>
+  <dt>CDC sync · changelog</dt>
+  <dd>Stream kèm metadata: primary key, ordering (lớn nhất = mới nhất), deletion. Chỉ chạy "going forward".</dd>
+  <dt>Transaction</dt>
+  <dd>Commit nguyên tử trên dataset: <code>SNAPSHOT</code> thay toàn bộ, <code>APPEND</code> chỉ thêm file, <code>UPDATE</code> thêm và có thể ghi đè, <code>DELETE</code> bỏ tham chiếu file. <em>Gần với:</em> Git commit.</dd>
+  <dt>Dataset view</dt>
+  <dd>Nội dung hiệu lực của dataset trên một branch tại một thời điểm.</dd>
+  <dt>Dataset branch</dt>
+  <dd>Như Git branch nhưng không merge được.</dd>
+  <dt>Build · JobSpec</dt>
+  <dd>Cơ chế tính phiên bản mới của dataset; JobSpec mô tả cách dựng job. Dataset fresh không bị tính lại trừ khi force.</dd>
+  <dt>Incremental transform</dt>
+  <dd>Transform chỉ đọc phần input mới thêm (mode <code>added</code>).</dd>
+  <dt>Data expectation</dt>
+  <dd>Check định nghĩa trên transform; thất bại thì build bị huỷ hoặc chạy tiếp kèm cảnh báo. <em>Gần với:</em> SHACL.</dd>
+  <dt>Data Lineage</dt>
+  <dd>Công cụ xem dữ liệu chảy qua các dataset và transform như thế nào.</dd>
+</dl>
+
+<h2>Quan hệ và cấu trúc <span class="cite">(bài <a href="../lessons/0004-link-types.html">0004</a>)</span></h2>
+<dl class="glossary">
+  <dt>Object-backed link</dt>
+  <dd>Quan hệ có object ở giữa mang metadata (ví dụ <code>BomLine</code> mang định mức). <em>Gần với:</em> n-ary relation pattern.</dd>
+  <dt>Multi-datasource object type (MDO)</dt>
+  <dd>Object type lấy cột từ nhiều datasource chung primary key; chỉ column-wise; chỉ OSv2.</dd>
+  <dt>Interface</dt>
+  <dd>Mô tả hình dạng chung mà nhiều object type có thể implement.</dd>
+</dl>
+
+<h2>Funnel, edits, materialization <span class="cite">(bài <a href="../lessons/0005-funnel-indexing.html">0005</a>, <a href="../lessons/0006-user-edits.html">0006</a>)</span></h2>
+<dl class="glossary">
+  <dt>Changelog → Merge changes → Indexing → Hydration</dt>
+  <dd>4 bước của Funnel batch. Edits được join theo primary key ở bước Merge. Index lại toàn bộ khi số dòng đổi vượt 80% trong một transaction.</dd>
+  <dt>Object Set Service · Ontology Metadata Service</dt>
+  <dd>Dịch vụ phục vụ đọc Ontology · dịch vụ định nghĩa các entity của Ontology.</dd>
+  <dt>Streaming object type</dt>
+  <dd>Object type lấy dữ liệu từ stream; "most recent update wins"; không nhận user edits.</dd>
+  <dt>User edit</dt>
+  <dd>Thay đổi từ action; áp lên index ngay, lưu vào dataset do Funnel quản lý; không ghi vào nguồn.</dd>
+  <dt>Apply user edits · Apply most recent value</dt>
+  <dd>Hai chiến lược xung đột (OSv2): edit luôn thắng (mặc định) · bản mới hơn thắng (cần property timestamp).</dd>
+  <dt>Edit-only property</dt>
+  <dd>Property luôn nhận edit, không so timestamp.</dd>
+  <dt>Materialization</dt>
+  <dd>Dataset chứa trạng thái mới nhất của mỗi object, gồm cả edits; không mang restricted view policy.</dd>
+</dl>
+
+<h2>Action <span class="cite">(bài <a href="../lessons/0007-action-types.html">0007</a>)</span></h2>
+<dl class="glossary">
+  <dt>Action type · action</dt>
+  <dd>Định nghĩa một tập thay đổi lên object, property, link · một lần thực thi là một transaction.</dd>
+  <dt>Rule</dt>
+  <dd>Ontology rule (create/modify/delete object, create/delete link M:N, function rule) hoặc side effect rule (notification, webhook). Function rule phải đứng một mình.</dd>
+  <dt>Submission criteria</dt>
+  <dd>Điều kiện trên user, tham số, ngữ cảnh; phải thoả hết mới submit được.</dd>
+  <dt>Writeback webhook · side effect webhook</dt>
+  <dd>Gọi hệ thống ngoài trước mọi rule, lỗi thì không đổi gì (tối đa một cái) · gọi sau, best-effort.</dd>
+  <dt>Function</dt>
+  <dd>Logic TypeScript/Python chạy nhanh trong ngữ cảnh vận hành, có thể tạo Ontology edits.</dd>
+</dl>
+
+<h2>Security <span class="cite">(bài <a href="../lessons/0008-security.html">0008</a>)</span></h2>
+<dl class="glossary">
+  <dt>Project · role</dt>
+  <dd>Ranh giới chính của discretionary role grants; role Owner, Editor, Viewer, Discoverer.</dd>
+  <dt>Marking</dt>
+  <dd>Kiểm soát mandatory; phải có đủ mọi marking; kế thừa theo lineage.</dd>
+  <dt>Restricted view</dt>
+  <dd>Lọc dòng theo quyền; back được object type; không áp cho export, function, action, OSDK, writeback.</dd>
+  <dt>Object / property security policy</dt>
+  <dd>Lọc theo object và theo property, kết hợp thành cell-level; property bị chặn hiện null.</dd>
+</dl>
+
+<h2>AI <span class="cite">(bài <a href="../lessons/0009-agent-tools.html">0009</a>)</span></h2>
+<dl class="glossary">
+  <dt>AIP Chatbot Studio</dt>
+  <dd>Trước đây là AIP Agent Studio; dựng chatbot từ LLM, Ontology, tài liệu và tools.</dd>
+  <dt>Tools: Action · Object query · Function · Request clarification</dt>
+  <dd>Hành động (tự động hoặc sau xác nhận) · đọc object type đã cấu hình · gọi function · dừng để hỏi lại.</dd>
+  <dt>AIP Logic</dt>
+  <dd>Môi trường no-code dựng function dùng LLM; edits áp tự động hoặc chờ duyệt.</dd>
+  <dt>AIP Evals</dt>
+  <dd>Test cases (input + expected output), evaluation functions, metrics so giữa các lần chạy.</dd>
+  <dt>OSDK</dt>
+  <dd>SDK sinh type từ Ontology, token giới hạn theo entity.</dd>
+  <dt>Automate</dt>
+  <dd>Tự động hoá theo điều kiện thời gian hoặc dữ liệu object; chạy action, Logic, function, thông báo.</dd>
+</dl>
+
+<p class="cite">Nguồn: <a href="https://www.palantir.com/docs/foundry/object-link-types/object-types-overview/">Object types overview</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/create-object-type/">Create an object type</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/properties-overview/">Properties overview</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/create-link-type/">Create a link type</a>. Các mục từ bài 0002 trở đi dùng nguồn trích trong từng bài.</p>
 </main>
 </body>
 </html>

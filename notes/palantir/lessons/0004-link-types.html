@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0004 · Link types · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0004 · Ontology · Quan hệ</div>
+  <h1>Link types: foreign key, join table, object-backed link</h1>
+  <p class="subtitle">Quan hệ giữa object được dựng từ cột dữ liệu như thế nào, và khi nào quan hệ cần trở thành một object riêng.</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> chọn đúng kiểu link cho từng quan hệ của nhà máy (PO–Style, Style–Material trong BOM, PO–Shipment), và tính nhu cầu vật tư của một PO bằng cách đi theo link.</p>
+
+<details class="recall">
+  <summary>Ôn bài 0001: foreign key là gì, và nó phải trỏ vào đâu?</summary>
+  <p>Là property trên một object type lưu giá trị primary key của object type khác. Nó phải trỏ vào <strong>primary key</strong>, nên nếu PK không deterministic thì link cũng gãy theo.</p>
+</details>
+
+<h2>1. Link type</h2>
+<p><em>"A link type is bidirectional: it always has two sides."</em> Bạn không cần khai báo quan hệ ngược như <code>owl:inverseOf</code>: <code>Style → orders</code> và <code>ProductionOrder → style</code> là hai phía của cùng một link type. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/object-link-types/link-types-overview/">Link types overview</a>)</span></p>
+
+<table>
+  <tr><th>Cardinality</th><th>Dựng từ</th><th>Ví dụ nhà máy</th></tr>
+  <tr><td>1:1</td><td>Foreign key; lưu ý <em>"the one-to-one cardinality is not enforced"</em></td><td>PO ↔ kế hoạch sản xuất chi tiết</td></tr>
+  <tr><td>1:N / N:1</td><td>Foreign key trỏ tới primary key bên kia</td><td>Style 1:N ProductionOrder</td></tr>
+  <tr><td>M:N</td><td>Datasource chứa mọi cặp primary key (join table)</td><td>ProductionOrder M:N Shipment</td></tr>
+  <tr><td>Object-backed</td><td>Một object type ở giữa, <em>"provides additional metadata about the connection"</em></td><td>Style ↔ Material qua <code>BomLine</code> (định mức)</td></tr>
+</table>
+<p class="cite">(<a href="https://www.palantir.com/docs/foundry/object-link-types/create-link-type/">Create a link type</a>)</p>
+
+<details class="recall">
+  <summary>Nối với Tuần 1: trong OWL, quan hệ có thuộc tính (định mức vải cho một cặp Style–Material) được mô hình thế nào?</summary>
+  <p>Bằng <strong>n-ary relation pattern</strong>: tạo một class trung gian (ví dụ <code>:BomLine</code>) có hai object property trỏ tới Style và Material, cộng data property <code>:qtyPerGarment</code>. Object-backed link chính là pattern đó, với object ở giữa có primary key riêng.</p>
+</details>
+
+<h2>2. Một object, nhiều nguồn: MDO</h2>
+<p>ProductionOrder có header từ ERP và trạng thái từ MES. Thay vì join trước trong pipeline, Foundry cho phép <strong>multi-datasource object type</strong> (chỉ trên OSv2) <span class="cite">(<a href="https://www.palantir.com/docs/foundry/object-permissioning/multi-datasource-objects/">MDOs</a>)</span>:</p>
+<ul>
+  <li><em>"Foundry only supports column-wise MDOs and does not support row-wise MDOs."</em> Mỗi nguồn góp một nhóm cột, không phải một nhóm dòng.</li>
+  <li>Primary key <em>"must exist in every input datasource"</em>.</li>
+  <li>Mỗi property phải đến từ <em>"one—and only one"</em> datasource.</li>
+</ul>
+
+<h2>3. Interface: hình dạng chung</h2>
+<p><em>"An interface is an Ontology type that describes the shape of an object type and its capabilities."</em> Một object type có thể implement nhiều interface. Ví dụ: <code>CutLot</code> và <code>ProductionOrder</code> cùng implement <code>WorkUnit</code> (status, planned_qty, actual_qty), để một màn hình WIP dùng chung cho cả hai. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/interfaces/interface-overview/">Interfaces</a>)</span> Đây là chỗ gần nhất với <code>rdfs:subClassOf</code>, nhưng không có suy luận.</p>
+
+<h2>4. Luyện tập</h2>
+<div class="quiz" data-key="2,1,3,2,0">
+  <div class="q">
+    <p><strong>1.</strong> Quan hệ Style ↔ Material trong BOM, cần lưu định mức cho từng cặp. Chọn kiểu nào?</p>
+    <div class="opts">
+      <button>Link 1:N qua foreign key</button>
+      <button>Gộp định mức vào Style</button>
+      <button>Object-backed link qua object BomLine</button>
+      <button>Join table không có metadata</button>
+    </div>
+    <div class="why">Quan hệ có thuộc tính riêng (định mức, đơn vị) thì cần object ở giữa. Join table thuần chỉ chứa cặp key.</div>
+  </div>
+  <div class="q">
+    <p><strong>2.</strong> Bạn khai báo link 1:1 giữa PO và kế hoạch sản xuất. Foundry có chặn hai PO trỏ cùng một kế hoạch không?</p>
+    <div class="opts">
+      <button>Có, báo lỗi khi index</button>
+      <button>Không, 1:1 không được enforce</button>
+      <button>Có, chặn khi submit action</button>
+      <button>Chỉ chặn trên OSv1 thôi</button>
+    </div>
+    <div class="why">"The one-to-one cardinality is not enforced." Muốn đảm bảo thì tự kiểm bằng expectation ở transform (bài 0003).</div>
+  </div>
+  <div class="q">
+    <p><strong>3.</strong> ProductionOrder lấy header từ ERP và status từ MES, cả hai có cột <code>po_no</code>. Foundry hỗ trợ cách nào?</p>
+    <div class="opts">
+      <button>Row-wise MDO, union hai bảng</button>
+      <button>Hai object type, một datasource</button>
+      <button>Một property lấy hai nguồn</button>
+      <button>Column-wise MDO, chung primary key</button>
+    </div>
+    <div class="why">Chỉ column-wise MDO được hỗ trợ; PK phải có ở mọi nguồn; mỗi property chỉ từ một nguồn.</div>
+  </div>
+  <div class="q">
+    <p><strong>4.</strong> Có cần khai báo thêm link "Style hasOrder" ngược chiều, như <code>owl:inverseOf</code>?</p>
+    <div class="opts">
+      <button>Có, khai báo link riêng</button>
+      <button>Có, dùng interface đảo chiều</button>
+      <button>Không cần, link hai chiều</button>
+      <button>Không được phép đảo chiều</button>
+    </div>
+    <div class="why">Link type luôn có hai phía và duyệt được cả hai chiều.</div>
+  </div>
+  <div class="q">
+    <p><strong>5.</strong> Muốn một màn hình WIP chung cho CutLot và ProductionOrder (cùng status, planned_qty). Dùng gì?</p>
+    <div class="opts">
+      <button>Interface cả hai cùng implement</button>
+      <button>Gộp chung thành một object</button>
+      <button>Link M:N giữa hai loại</button>
+      <button>Join table chứa cả hai</button>
+    </div>
+    <div class="why">Interface mô tả "hình dạng" chung; ứng dụng viết trên interface dùng được cho mọi object type implement nó.</div>
+  </div>
+</div>
+
+<h2>5. Thực hành: đi theo link để tính nhu cầu vật tư</h2>
+<p>Tạo 4 bảng pandas (một dòng = một object):</p>
+<ul>
+  <li><code>style</code>: ST-A123 "Áo polo nam", ST-B550 "Quần kaki nữ".</li>
+  <li><code>po</code>: PO-26-0412 (ST-A123, 1200), PO-26-0413 (ST-A123, 800), PO-26-0414 (ST-B550, 2500).</li>
+  <li><code>material</code>: FAB-PIQUE-01 (m), BTN-04 (pcs), FAB-KAKI-02 (m), ZIP-07 (pcs).</li>
+  <li><code>bom_line</code> (object-backed link, PK = <code>style_code|material_code</code>): A123 cần 1.35 m vải pique, 3 nút; B550 cần 1.1 m kaki, 1 khoá.</li>
+</ul>
+<ol>
+  <li><code>material_requirement(po_no)</code>: đi PO → Style → BomLine → Material, trả về lượng cần = qty × qty_per_garment.</li>
+  <li><code>orphan_fk(child, fk, parent, pk)</code>: tìm dòng có foreign key trỏ vào PK không tồn tại. Thử với PO-26-0416 có style ST-Z999.</li>
+</ol>
+
+<details class="recall">
+  <summary>Kết quả mong đợi và lời giải (mở sau khi tự làm)</summary>
+  <pre><code>        po_no material_code  uom  required
+0  PO-26-0412  FAB-PIQUE-01    m    1620.0
+1  PO-26-0412        BTN-04  pcs    3600.0
+        po_no style_code  qty
+0  PO-26-0416    ST-Z999  100</code></pre>
+  <pre><code>import pandas as pd
+style = pd.DataFrame({"style_code": ["ST-A123", "ST-B550"], "name": ["Áo polo nam", "Quần kaki nữ"]})
+po = pd.DataFrame({"po_no": ["PO-26-0412", "PO-26-0413", "PO-26-0414"],
+                   "style_code": ["ST-A123", "ST-A123", "ST-B550"], "qty": [1200, 800, 2500]})
+material = pd.DataFrame({"material_code": ["FAB-PIQUE-01", "BTN-04", "FAB-KAKI-02", "ZIP-07"],
+                         "uom": ["m", "pcs", "m", "pcs"]})
+bom_line = pd.DataFrame({"bom_line_id": ["ST-A123|FAB-PIQUE-01", "ST-A123|BTN-04", "ST-B550|FAB-KAKI-02", "ST-B550|ZIP-07"],
+                         "style_code": ["ST-A123", "ST-A123", "ST-B550", "ST-B550"],
+                         "material_code": ["FAB-PIQUE-01", "BTN-04", "FAB-KAKI-02", "ZIP-07"],
+                         "qty_per_garment": [1.35, 3, 1.1, 1]})
+
+def links_po_style(po_no):
+    return po[po.po_no == po_no].merge(style, on="style_code")
+
+def material_requirement(po_no):
+    r = (po[po.po_no == po_no]
+         .merge(bom_line, on="style_code")
+         .merge(material, on="material_code"))
+    r["required"] = r.qty * r.qty_per_garment
+    return r[["po_no", "material_code", "uom", "required"]]
+
+def orphan_fk(child, fk, parent, pk):
+    return child[~child[fk].isin(parent[pk])]
+
+print(links_po_style("PO-26-0414")[["po_no", "name"]])
+print(material_requirement("PO-26-0412"))
+po2 = pd.concat([po, pd.DataFrame({"po_no": ["PO-26-0416"], "style_code": ["ST-Z999"], "qty": [100]})])
+print(orphan_fk(po2, "style_code", style, "style_code"))</code></pre>
+  <p><code>orphan_fk</code> nên trở thành một expectation trong transform: link trỏ vào hư không là lỗi dữ liệu, không phải lỗi hiển thị.</p>
+</details>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính: <a href="https://www.palantir.com/docs/foundry/object-link-types/create-link-type/">Create a link type</a>. Sau đó: <a href="https://www.palantir.com/docs/foundry/object-permissioning/multi-datasource-objects/">Multi-datasource object types</a>.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/rdf-vs-palantir.html">Đối chiếu RDF/OWL ↔ Palantir</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ? Hỏi Claude trong phiên học. Dán code phần thực hành để được nhận xét.</div>
+
+<nav class="lesson-nav">
+  <a href="0003-transform-va-expectations.html">← 0003 · Transform và expectations</a>
+  <a href="0005-funnel-indexing.html">0005 · Funnel: dữ liệu vào Ontology →</a>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

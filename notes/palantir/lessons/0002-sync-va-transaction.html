@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0002 · Từ ERP vào dataset: sync và transaction · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0002 · Data layer · Ingestion</div>
+  <h1>Từ ERP vào dataset: sync và transaction</h1>
+  <p class="subtitle">Dữ liệu nhà máy đi vào data layer bằng cách nào, và vì sao dataset được lưu giống Git chứ không giống một bảng SQL bị ghi đè.</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> chọn kiểu sync phù hợp cho ERP, MES và Excel QC; mô phỏng một dataset có transaction bằng Python và tính lại nội dung của nó tại bất kỳ thời điểm nào.</p>
+
+<details class="recall">
+  <summary>Ôn bài 0001: vì sao <code>row_id</code> trong file export ERP không được làm primary key?</summary>
+  <p>Vì nó không deterministic: sắp xếp lại hay xoá một dòng là số thứ tự đổi. Key đổi giữa các build thì edits bị mất và link biến mất.</p>
+</details>
+
+<h2>1. Source và sync</h2>
+
+<p><em>"A Source represents a single connection to an external system."</em> Mỗi hệ thống của nhà máy (ERP, MES, thư mục chung chứa Excel) là một source. Từ source, dữ liệu được kéo vào bằng <strong>sync</strong>. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-connection/core-concepts/">Data Connection core concepts</a>)</span></p>
+
+<table>
+  <tr><th>Loại sync</th><th>Định nghĩa trong docs</th><th>Dùng cho nhà máy</th></tr>
+  <tr><td>File batch sync</td><td><em>"Allows syncing files without a schema directly into a Foundry dataset."</em></td><td>File Excel QC, CSV export</td></tr>
+  <tr><td>Table batch sync</td><td><em>"Allows syncing data with a schema into a Foundry dataset."</em></td><td>Bảng SQL của ERP, MES</td></tr>
+  <tr><td>CDC sync</td><td>Giống streaming sync nhưng <em>"with additional changelog metadata automatically propagated"</em></td><td>MES có bật Change Data Capture</td></tr>
+</table>
+
+<p>Batch sync có tính nguyên tử: <em>"If a sync fails at any point during execution, the transaction is aborted and no data from that run is committed."</em> Một lần sync lỗi giữa chừng không để lại dataset dở dang. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-connection/core-concepts/">core concepts</a>)</span></p>
+
+<h3>Snapshot, append và incremental</h3>
+<p>Khi cấu hình sync, bạn chọn <strong>SNAPSHOT</strong> (ghi đè toàn bộ dữ liệu đã ingest trước đó) hoặc <strong>APPEND</strong> (thêm dữ liệu mới). Sync <strong>incremental</strong> cập nhật dựa trên <em>"a monotonically increasing column"</em>, tức một cột chỉ tăng như <code>id</code> hoặc <code>updated_at</code>. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-connection/set-up-sync/">Set up a sync</a>)</span></p>
+
+<div class="aside"><strong>Suy luận, không có trong docs:</strong> nếu cột tăng dần là <code>po_id</code>, khi ERP sửa <code>qty</code> của một PO cũ thì <code>po_id</code> không đổi, nên sync incremental sẽ <em>không</em> lấy thay đổi đó. Cần dùng cột <code>updated_at</code>, hoặc CDC.</div>
+
+<h3>CDC: changelog có cấu trúc</h3>
+<p>Changelog metadata của CDC gồm ba phần <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-integration/change-data-capture/">Change data capture</a>)</span>:</p>
+<ul>
+  <li><strong>Primary key</strong>: một hoặc nhiều cột; nhiều bản ghi có thể cùng key.</li>
+  <li><strong>Ordering</strong>: <em>"The largest value is understood to be the most recent."</em></li>
+  <li><strong>Deletion</strong>: cột boolean cho biết bản ghi đó là lệnh xoá.</li>
+</ul>
+<p>Hai lưu ý: CDC chỉ chạy <em>"on an exclusively 'going forward' basis"</em>, không tự backfill dữ liệu cũ. Và Ontology hiện <em>"ignores the ordering column(s)"</em>: Object Storage V2 index theo thứ tự bản ghi <strong>đến</strong>. Bài 0005 sẽ quay lại điểm này.</p>
+
+<h2>2. Dataset và transaction: Git cho dữ liệu</h2>
+
+<p><em>"A transaction is analogous to a commit in Git: an atomic change to the contents of a dataset."</em> Có bốn loại <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-integration/datasets/">Datasets</a>)</span>:</p>
+<table>
+  <tr><th>Loại</th><th>Ý nghĩa</th></tr>
+  <tr><td><code>SNAPSHOT</code></td><td><em>"replaces the current view of the dataset with a completely new set of files"</em></td></tr>
+  <tr><td><code>APPEND</code></td><td>Thêm file; <em>"cannot modify existing files in the current dataset view"</em></td></tr>
+  <tr><td><code>UPDATE</code></td><td>Thêm file và <em>"may also overwrite the contents of existing files"</em></td></tr>
+  <tr><td><code>DELETE</code></td><td><em>"simply removes the file reference from the dataset view"</em></td></tr>
+</table>
+
+<p><strong>Dataset view</strong> là <em>"the effective file contents of a dataset for a branch at a point in time"</em>. Schema là metadata gắn trên view, nên schema có thể thay đổi theo thời gian. Dataset cũng có branch, nhưng <em>"Unlike Git, there is no support for merging dataset branches."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-integration/branching/">Branching</a>)</span></p>
+
+<details class="recall">
+  <summary>Nối với Tuần 6: bạn đã versioning ontology OWL thế nào? Khác gì ở đây?</summary>
+  <p>Ở Tuần 6 bạn version <em>schema</em> ontology (owl:versionInfo, file theo Git). Ở Foundry, chính <em>dữ liệu</em> cũng có lịch sử commit. Bạn có thể hỏi "bảng đơn hàng hôm thứ Hai trông thế nào" mà không cần tự lưu bản sao.</p>
+</details>
+
+<h2>3. Đề xuất cho nhà máy</h2>
+<p class="cite">Đây là thiết kế minh hoạ, không lấy từ Palantir.</p>
+<table>
+  <tr><th>Nguồn</th><th>Sync</th><th>Transaction</th></tr>
+  <tr><td>ERP: header đơn hàng</td><td>Table batch, incremental theo <code>updated_at</code></td><td>APPEND (mỗi lần có thể chứa nhiều phiên bản của cùng PO; transform sẽ lấy bản mới nhất)</td></tr>
+  <tr><td>ERP: BOM (nhỏ)</td><td>Table batch</td><td>SNAPSHOT</td></tr>
+  <tr><td>Excel QC</td><td>File batch</td><td>APPEND file mới mỗi ngày</td></tr>
+  <tr><td>MES: sản lượng chuyền</td><td>CDC nếu DB hỗ trợ, nếu không thì table batch 15 phút</td><td>Stream / APPEND</td></tr>
+</table>
+
+<h2>4. Luyện tập</h2>
+<div class="quiz" data-key="2,0,2,1,3">
+  <div class="q">
+    <p><strong>1.</strong> Phòng QC thả file Excel vào một thư mục chung; file chưa có schema cố định. Dùng loại sync nào?</p>
+    <div class="opts">
+      <button>Table batch sync có schema</button>
+      <button>CDC sync từ thư mục</button>
+      <button>File batch sync vào dataset</button>
+      <button>Streaming sync theo từng dòng</button>
+    </div>
+    <div class="why">File batch sync dành cho file không có schema; việc parse Excel thành bảng là việc của transform ở bước sau.</div>
+  </div>
+  <div class="q">
+    <p><strong>2.</strong> Một transaction <code>APPEND</code> cố ghi lại nội dung của file <code>day1.csv</code> đã có. Theo định nghĩa, điều gì đúng?</p>
+    <div class="opts">
+      <button>Không được phép sửa file</button>
+      <button>Ghi đè lên file day1.csv</button>
+      <button>Tự chuyển thành SNAPSHOT mới</button>
+      <button>Tạo bản sao file mới</button>
+    </div>
+    <div class="why">APPEND <em>"cannot modify existing files"</em>. Muốn ghi đè phải dùng UPDATE, và docs khuyên tránh vì làm hỏng tính incremental.</div>
+  </div>
+  <div class="q">
+    <p><strong>3.</strong> Sync incremental theo cột <code>po_id</code> tăng dần. ERP sửa <code>qty</code> của một PO cũ. Điều gì nhiều khả năng xảy ra?</p>
+    <div class="opts">
+      <button>Dataset tự cập nhật qty</button>
+      <button>Sync báo lỗi xung đột</button>
+      <button>Thay đổi bị bỏ sót</button>
+      <button>Ontology tự sửa giá trị</button>
+    </div>
+    <div class="why"><code>po_id</code> của dòng cũ không tăng nên sync không coi đó là dữ liệu mới. Dùng <code>updated_at</code> hoặc CDC. (Đây là suy luận từ cơ chế, docs không viết thẳng.)</div>
+  </div>
+  <div class="q">
+    <p><strong>4.</strong> Trong CDC changelog, hai bản ghi cùng primary key có ordering 105 và 98. Theo <em>định nghĩa của changelog</em>, bản nào mới nhất?</p>
+    <div class="opts">
+      <button>Bản có ordering bằng 98</button>
+      <button>Bản có ordering bằng 105</button>
+      <button>Bản đến Foundry sau cùng</button>
+      <button>Cả hai đều bị xoá</button>
+    </div>
+    <div class="why">"The largest value is understood to be the most recent." Nhưng nhớ: Ontology (OSv2) bỏ qua cột ordering và index theo thứ tự đến. Đáp án "bản đến sau cùng" là cách Ontology <em>thực sự</em> hiển thị, và là cái bẫy của bài 0005.</div>
+  </div>
+  <div class="q">
+    <p><strong>5.</strong> Dataset branch khác Git ở điểm nào?</p>
+    <div class="opts">
+      <button>Merge branch như Git được</button>
+      <button>Branch tự merge mỗi build</button>
+      <button>Chỉ có một branch master</button>
+      <button>Không merge được dataset branch</button>
+    </div>
+    <div class="why">"Unlike Git, there is no support for merging dataset branches." Việc merge xuyên pipeline và ontology do một cơ chế khác (Global Branching) đảm nhận.</div>
+  </div>
+</div>
+
+<h2>5. Thực hành: dataset có transaction</h2>
+<p>Viết class <code>Dataset</code> với:</p>
+<ol>
+  <li><code>commit(kind, files)</code>: lưu transaction. <code>files</code> là dict <code>tên_file → DataFrame</code>; với <code>DELETE</code> thì là list tên file.</li>
+  <li><code>view(upto=None)</code>: tính nội dung dataset sau <code>upto</code> transaction đầu tiên, theo đúng luật của 4 loại. APPEND đụng file đã có thì <code>raise ValueError</code>.</li>
+</ol>
+<p>Chạy kịch bản: ngày 1 SNAPSHOT 2 PO; ngày 2 APPEND 1 PO; ngày 3 APPEND 1 PO; ngày 4 DELETE file ngày 2. In số dòng của view sau mỗi transaction. Cuối cùng thử APPEND lại <code>day1.csv</code>.</p>
+
+<details class="recall">
+  <summary>Kết quả mong đợi và lời giải (mở sau khi tự làm)</summary>
+  <pre><code>1 SNAPSHOT 2 ['PO-26-0412', 'PO-26-0413']
+2 APPEND 3 ['PO-26-0412', 'PO-26-0413', 'PO-26-0414']
+3 APPEND 4 ['PO-26-0412', 'PO-26-0413', 'PO-26-0414', 'PO-26-0415']
+4 DELETE 3 ['PO-26-0412', 'PO-26-0413', 'PO-26-0415']
+Lỗi: APPEND không được sửa file đã có: {'day1.csv'}</code></pre>
+  <pre><code>import pandas as pd
+
+class Dataset:
+    def __init__(self, name):
+        self.name, self.txns = name, []
+
+    def commit(self, kind, files):
+        self.txns.append((kind, files))
+
+    def view(self, upto=None):
+        files = {}
+        for kind, payload in self.txns[:upto]:
+            if kind == "SNAPSHOT":
+                files = dict(payload)
+            elif kind == "APPEND":
+                clash = set(payload) &amp; set(files)
+                if clash:
+                    raise ValueError(f"APPEND không được sửa file đã có: {clash}")
+                files.update(payload)
+            elif kind == "UPDATE":
+                files.update(payload)
+            elif kind == "DELETE":
+                for f in payload:
+                    files.pop(f, None)
+        return pd.concat(files.values(), ignore_index=True) if files else pd.DataFrame()
+
+po = lambda *rows: pd.DataFrame(rows, columns=["po_no", "style_code", "qty"])
+ds = Dataset("raw_erp_production_orders")
+ds.commit("SNAPSHOT", {"day1.csv": po(("PO-26-0412", "ST-A123", 1200), ("PO-26-0413", "ST-A123", 800))})
+ds.commit("APPEND",   {"day2.csv": po(("PO-26-0414", "ST-B550", 2500))})
+ds.commit("APPEND",   {"day3.csv": po(("PO-26-0415", "ST-B550", 600))})
+ds.commit("DELETE",   ["day2.csv"])
+for i in range(1, 5):
+    print(i, ds.txns[i-1][0], len(ds.view(i)), list(ds.view(i).po_no))
+try:
+    ds.commit("APPEND", {"day1.csv": po(("PO-26-0412", "ST-A123", 1300))}); ds.view()
+except ValueError as e:
+    print("Lỗi:", e)</code></pre>
+  <p>Hỏi lại chính mình: <code>view(2)</code> chính là "bảng đơn hàng ngày 2". Nếu dataset là bảng SQL bị ghi đè, bạn đã mất khả năng này.</p>
+</details>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính: <a href="https://www.palantir.com/docs/foundry/data-integration/datasets/">Datasets</a> (phần Transactions). Sau đó: <a href="https://www.palantir.com/docs/foundry/data-integration/change-data-capture/">Change data capture</a>.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a> · <a href="../index.html">Mục lục khoá</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ? Hỏi Claude trong phiên học. Dán code phần thực hành để được nhận xét.</div>
+
+<nav class="lesson-nav">
+  <a href="0001-mot-dong-mot-object.html">← 0001 · Một dòng = một object</a>
+  <a href="0003-transform-va-expectations.html">0003 · Transform và data expectations →</a>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

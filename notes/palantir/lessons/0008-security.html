@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0008 · Security · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0008 · Governance</div>
+  <h1>Security: marking đi theo dữ liệu, policy lọc lúc đọc</h1>
+  <p class="subtitle">Giá vốn BOM, dữ liệu từng nhà máy, thông tin khách hàng: ai thấy gì, và kiểm soát nào còn giữ khi dữ liệu chảy xuống pipeline phía sau.</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> phân biệt kiểm soát <em>đi theo lineage</em> (markings) với kiểm soát <em>chỉ lọc lúc đọc</em> (restricted view, object/property policies), và cài đặt việc lan truyền marking trên đồ thị lineage.</p>
+
+<details class="recall">
+  <summary>Ôn bài 0003 và 0006: dataset nào được dẫn xuất từ dataset nào được lưu ở đâu? Materialization có mang restricted view policy không?</summary>
+  <p>Trong lineage (Foundry có công cụ Data Lineage; bạn dùng dict <code>dataset → [input]</code>). Materialization <em>không</em> mang restricted view policy.</p>
+</details>
+
+<h2>1. Hai loại kiểm soát</h2>
+<p><em>"Markings are a mandatory control, while roles are a discretionary control."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/security/markings/">Markings</a>)</span></p>
+
+<h3>Roles và Project (discretionary)</h3>
+<p>Project là <em>"the primary boundary for discretionary role grants"</em>. Role mặc định: <em>Owner, Editor, Viewer, Discoverer</em>. Người có quyền có thể cấp tiếp cho người khác. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/security/projects-and-roles/">Projects and roles</a>)</span></p>
+
+<h3>Markings (mandatory)</h3>
+<ul>
+  <li><em>"A user must be a member of all the markings on a file, folder, or Project to have access."</em> Phải có <strong>đủ tất cả</strong>, không phải một trong số đó.</li>
+  <li><em>"Markings are inherited along both the file hierarchy and direct dependencies."</em></li>
+  <li><em>"Restricting access to a dataset always restricts access to any data derived from it."</em></li>
+</ul>
+<p>Gắn marking <code>GIA_VON</code> lên dataset giá vốn BOM từ ERP thì mọi dataset dẫn xuất, kể cả KPI chi phí theo PO, đều mang theo marking đó.</p>
+
+<h2>2. Kiểm soát lọc lúc đọc</h2>
+<h3>Restricted view (theo dòng)</h3>
+<p><em>"Restricted views limit dataset access to only the rows that a user has permission to see"</em>, và <em>"can be used as the backing data source for an object type."</em> Nhưng policy <em>"does not extend to functions, actions, AIP Logic, OSDK responses, writeback operations, or exports."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/security/restricted-views/">Restricted views</a>)</span></p>
+
+<h3>Object và property security policies (theo ô)</h3>
+<p><em>"The combination of object and property security policies is used to achieve cell-level security."</em> Người không có quyền với một property sẽ <em>"see a null value in place of the property value."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/object-permissioning/object-security-policies/">Object and property security policies</a>)</span></p>
+
+<div class="aside">Quy tắc nhớ: <strong>marking</strong> đi theo dữ liệu qua mọi bước dẫn xuất. <strong>Restricted view và policy</strong> chỉ là bộ lọc ở cửa đọc; dữ liệu đi ra bằng đường khác (export, materialization, output của function) không mang bộ lọc đó. Dữ liệu thật sự nhạy cảm cần marking.</div>
+
+<details class="recall">
+  <summary>Nối với Tuần 1-6: OWL/SHACL có gì cho phân quyền không?</summary>
+  <p>Không. Phân quyền nằm ngoài ontology RDF (ở triple store, named graph, hoặc ứng dụng). Ở Foundry, security là một phần của nền tảng và gắn với lineage.</p>
+</details>
+
+<h2>3. Luyện tập</h2>
+<div class="quiz" data-key="2,0,3,1,2">
+  <div class="q">
+    <p><strong>1.</strong> <code>raw_erp_bom_cost</code> gắn marking <code>GIA_VON</code>. Dataset <code>po_cost_kpi</code> dẫn xuất từ nó thì sao?</p>
+    <div class="opts">
+      <button>Không mang marking nào cả</button>
+      <button>Chỉ mang khi khai báo</button>
+      <button>Cũng mang marking GIA_VON luôn</button>
+      <button>Chỉ owner project thấy được</button>
+    </div>
+    <div class="why">Marking kế thừa theo direct dependencies: hạn chế một dataset là hạn chế mọi dữ liệu dẫn xuất từ nó.</div>
+  </div>
+  <div class="q">
+    <p><strong>2.</strong> User có marking A. Dataset mang marking A và B. User có truy cập được không?</p>
+    <div class="opts">
+      <button>Không, cần đủ cả hai</button>
+      <button>Được, chỉ cần một marking</button>
+      <button>Được, nếu là Editor project</button>
+      <button>Được, nhưng chỉ xem schema</button>
+    </div>
+    <div class="why">Marking là mandatory và cộng dồn: phải là thành viên của <em>tất cả</em> marking. Role trong project không vượt qua được.</div>
+  </div>
+  <div class="q">
+    <p><strong>3.</strong> Object type được back bởi restricted view lọc theo nhà máy. Export dữ liệu ra ngoài thì policy có đi theo không?</p>
+    <div class="opts">
+      <button>Có, export tự lọc dòng</button>
+      <button>Có, nhưng chỉ với OSDK</button>
+      <button>Export luôn bị chặn hết</button>
+      <button>Không, export không mang policy</button>
+    </div>
+    <div class="why">Policy của restricted view không mở rộng tới exports, functions, actions, OSDK responses, writeback.</div>
+  </div>
+  <div class="q">
+    <p><strong>4.</strong> Người xem không có quyền với property <code>fob_price</code> trên object Style. Họ thấy gì?</p>
+    <div class="opts">
+      <button>Lỗi không mở được object</button>
+      <button>Giá trị null tại property</button>
+      <button>Giá trị bị làm tròn</button>
+      <button>Toàn bộ object bị ẩn</button>
+    </div>
+    <div class="why">Property bị chặn hiển thị null; các property khác vẫn thấy bình thường.</div>
+  </div>
+  <div class="q">
+    <p><strong>5.</strong> Role Owner/Editor/Viewer chủ yếu được cấp ở đâu?</p>
+    <div class="opts">
+      <button>Từng dòng của mỗi dataset</button>
+      <button>Từng property của mỗi object</button>
+      <button>Project, ranh giới cấp role</button>
+      <button>Marking gắn trên từng file</button>
+    </div>
+    <div class="why">Project là ranh giới chính của discretionary role grants.</div>
+  </div>
+</div>
+
+<h2>4. Thực hành: lan truyền marking trên lineage</h2>
+<pre><code>lineage = {
+    "raw_erp_bom_cost": [], "raw_erp_po": [], "raw_mes_output": [],
+    "clean_bom": ["raw_erp_bom_cost"], "clean_po": ["raw_erp_po"],
+    "po_cost_kpi": ["clean_bom", "clean_po"],
+    "line_output_kpi": ["raw_mes_output", "clean_po"],
+}
+direct_markings = {"raw_erp_bom_cost": {"GIA_VON"}, "raw_mes_output": {"NHA_MAY_2"}}</code></pre>
+<ol>
+  <li><code>effective_markings(ds)</code>: marking của chính nó hợp với marking của mọi tổ tiên.</li>
+  <li><code>can_read(user_markings, ds)</code>: đúng khi user có đủ mọi marking hiệu lực.</li>
+  <li>In bảng cho user chỉ có <code>{"NHA_MAY_2"}</code>.</li>
+  <li>Phần 2: với 3 lô thuộc NM1, NM2, NM2, viết <code>restricted_view(rows, user)</code> lọc theo nhà máy, và <code>export_from_dataset(rows)</code> trả nguyên dữ liệu. So sánh số dòng mỗi bên với user NM2.</li>
+</ol>
+
+<details class="recall">
+  <summary>Kết quả mong đợi và lời giải (mở sau khi tự làm)</summary>
+  <pre><code>raw_erp_bom_cost ['GIA_VON'] False
+raw_erp_po [] True
+raw_mes_output ['NHA_MAY_2'] True
+clean_bom ['GIA_VON'] False
+clean_po [] True
+po_cost_kpi ['GIA_VON'] False
+line_output_kpi ['NHA_MAY_2'] True
+2 3</code></pre>
+  <pre><code>lineage = {
+    "raw_erp_bom_cost": [], "raw_erp_po": [], "raw_mes_output": [],
+    "clean_bom": ["raw_erp_bom_cost"], "clean_po": ["raw_erp_po"],
+    "po_cost_kpi": ["clean_bom", "clean_po"], "line_output_kpi": ["raw_mes_output", "clean_po"],
+}
+direct_markings = {"raw_erp_bom_cost": {"GIA_VON"}, "raw_mes_output": {"NHA_MAY_2"}}
+
+def effective_markings(ds):
+    m = set(direct_markings.get(ds, set()))
+    for parent in lineage[ds]:
+        m |= effective_markings(parent)
+    return m
+
+def can_read(user_markings, ds):
+    return effective_markings(ds) &lt;= user_markings
+
+for ds in lineage:
+    print(ds, sorted(effective_markings(ds)), can_read({"NHA_MAY_2"}, ds))
+
+rows = [{"lot": "CL-01", "factory": "NM1"}, {"lot": "CL-02", "factory": "NM2"}, {"lot": "CL-03", "factory": "NM2"}]
+def restricted_view(rows, user): return [r for r in rows if r["factory"] == user["factory"]]
+def export_from_dataset(rows): return rows
+u = {"factory": "NM2"}
+print(len(restricted_view(rows, u)), len(export_from_dataset(rows)))</code></pre>
+  <p>Dòng cuối "2 3" là toàn bộ bài học: cửa đọc lọc còn 2 dòng, nhưng đường export vẫn ra đủ 3 dòng.</p>
+</details>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính: <a href="https://www.palantir.com/docs/foundry/security/markings/">Markings</a>. Sau đó: <a href="https://www.palantir.com/docs/foundry/security/restricted-views/">Restricted views</a>.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ? Hỏi Claude trong phiên học. Thử liệt kê dữ liệu nhạy cảm của nhà máy bạn và chọn marking hay policy cho từng loại.</div>
+
+<nav class="lesson-nav">
+  <a href="0007-action-types.html">← 0007 · Action types</a>
+  <a href="0009-agent-tools.html">0009 · Agent dùng Ontology →</a>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

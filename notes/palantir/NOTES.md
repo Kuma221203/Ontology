@@ -7,7 +7,10 @@
 - Người dùng thích học bằng làm: mỗi bài nên có một bài thực hành nhỏ chạy được bằng Python.
 - Tiến độ tổng của cả dự án còn ghi ở `PROGRESS.md` ở gốc repo; cập nhật dòng "Palantir" ở đó khi có bài mới.
 
-## Đề cương dự kiến (điều chỉnh theo learning records)
+- Người dùng muốn **soạn sẵn toàn bộ bài** ngay từ đầu (2026-12-22), không đợi học xong bài trước. Bài 0001-0009 đã soạn; mục lục ở `index.html`. Khi người dùng báo kết quả, điều chỉnh/viết thêm bài dựa trên learning records.
+- Code lời giải mỗi bài đã được chạy thử trước khi đưa vào bài; giữ quy tắc này cho bài mới.
+
+## Đề cương (đã soạn đủ 0001-0009)
 1. Data → Ontology: một dòng = một object, primary key (bài 0001)
 2. Dataset có version: transaction, snapshot vs append
 3. Transform + data expectations: từ raw đến clean dataset

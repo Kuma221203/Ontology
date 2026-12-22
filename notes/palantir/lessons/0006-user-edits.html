@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0006 · User edits và conflict resolution · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0006 · Data → Ontology · Writeback</div>
+  <h1>User edits và conflict resolution</h1>
+  <p class="subtitle">Khi người trong xưởng sửa một object mà hệ thống nguồn cũng đang cập nhật nó, ai thắng?</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> dự đoán giá trị cuối của một property khi edit và dữ liệu nguồn xung đột, cài đặt hai chiến lược merge của Foundry bằng Python, và biết lấy trạng thái "nguồn + edits" ra cho pipeline phía sau.</p>
+
+<details class="recall">
+  <summary>Ôn bài 0005: user edits được ghép vào dữ liệu ở bước nào của Funnel, theo khoá gì?</summary>
+  <p>Bước Merge changes, join theo primary key của object type.</p>
+</details>
+
+<h2>1. Edits đi đâu</h2>
+<p>Edits <em>"immediately applied to the index in the object databases and periodically flushed into a persistent store in the form of Foundry datasets owned and managed by Funnel."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/object-edits/how-edits-applied/">How user edits are applied</a>)</span></p>
+<p>Điểm mấu chốt: edits <strong>không</strong> ghi ngược vào dataset clean, và cũng không tự ghi về ERP/MES. Dataset nguồn và edits là hai luồng riêng, được ghép lại ở mỗi lần Funnel chạy.</p>
+
+<h2>2. Hai chiến lược xử lý xung đột</h2>
+<p>Chiến lược được chọn theo từng datasource, và <em>"only supported for OSv2 object types"</em>.</p>
+<table>
+  <tr><th>Chiến lược</th><th>Luật</th></tr>
+  <tr><td><strong>Apply user edits</strong> (mặc định)</td><td><em>"The final state of an object is always determined by the user edits applied to it."</em> Property không bị sửa vẫn cập nhật bình thường từ nguồn.</td></tr>
+  <tr><td><strong>Apply most recent value</strong></td><td>Edit chỉ thắng nếu mới hơn dữ liệu nguồn; <em>"requires that the datasource contains a property with the timestamp type."</em></td></tr>
+</table>
+<p>Hai luật bổ sung:</p>
+<ul>
+  <li><strong>Edit-only property</strong>: <em>"user edits will always apply regardless of the timestamp on the input datasource."</em> Dùng cho thứ chỉ con người nhập, như ghi chú giữ lô.</li>
+  <li><em>"Deletions are not considered an edit."</em></li>
+</ul>
+
+<div class="aside"><strong>Kịch bản nhà máy:</strong> MES gán lô CL-01 cho chuyền L07. Lúc 10:00, planner chuyển lô sang L05 trên Ontology. Lúc 11:00, MES (chưa biết chuyện này) gửi lại L07. Với chiến lược mặc định, Ontology hiển thị L05 <em>mãi mãi</em>, kể cả khi MES sau này đổi đúng. Với "most recent value", Ontology hiển thị L07. Không chiến lược nào "đúng" sẵn: bạn phải quyết định hệ thống nào là <strong>nguồn sự thật</strong> cho từng property. Thường cách tốt nhất là action ghi ngược về MES (bài 0007) để hai bên không lệch nhau.</div>
+
+<h2>3. Materialization</h2>
+<p>Materialization là dataset chứa dữ liệu đã index <em>"that contains the latest state of each object"</em>, gồm cả edits. Pipeline tính KPI (tỷ lệ lỗi, hiệu suất chuyền) nên đọc từ đây, không phải từ dataset clean gốc. Lưu ý: <em>"only the latest snapshot is guaranteed to be available"</em>; muốn lịch sử thì tự snapshot. Và <em>"Materialized datasets do not carry restricted view policies."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/object-edits/materializations/">Materializations</a>)</span></p>
+
+<div class="flow">
+  <span>Action</span><i>→</i><span>Edits</span><i>→</i><span class="hl">Materialization</span><i>→</i><span>Transform KPI</span><i>→</i><span>Dataset KPI</span><i>→</i><span>Object LineDailyKpi</span>
+</div>
+
+<h2>4. Luyện tập</h2>
+<div class="quiz" data-key="1,2,0,3,2">
+  <div class="q">
+    <p><strong>1.</strong> Planner sửa <code>CutLot.line_id</code> trên Ontology. Thay đổi được lưu ở đâu?</p>
+    <div class="opts">
+      <button>Ghi thẳng vào bảng MES</button>
+      <button>Index ngay, rồi dataset Funnel</button>
+      <button>Ghi đè dataset clean nguồn</button>
+      <button>Chỉ lưu trong trình duyệt</button>
+    </div>
+    <div class="why">Edits áp lên index ngay lập tức, sau đó định kỳ lưu vào dataset do Funnel quản lý. Nguồn không bị đụng tới.</div>
+  </div>
+  <div class="q">
+    <p><strong>2.</strong> Chiến lược mặc định. Planner sửa line thành L05 lúc 10:00; MES gửi L07 lúc 11:00. Ontology hiển thị gì?</p>
+    <div class="opts">
+      <button>Hiển thị L07 của MES</button>
+      <button>Báo xung đột chờ duyệt</button>
+      <button>Hiển thị L05 của planner</button>
+      <button>Hiện cả hai giá trị</button>
+    </div>
+    <div class="why">Apply user edits: trạng thái cuối luôn do edit quyết định, bất kể nguồn cập nhật sau.</div>
+  </div>
+  <div class="q">
+    <p><strong>3.</strong> Muốn bản mới hơn thắng (MES lúc 11:00 thắng edit lúc 10:00). Cần điều kiện gì?</p>
+    <div class="opts">
+      <button>OSv2 và property kiểu timestamp</button>
+      <button>OSv1 và property kiểu date</button>
+      <button>Streaming object type bất kỳ</button>
+      <button>Chỉ cần bật materialization lên</button>
+    </div>
+    <div class="why">"Apply most recent value" chỉ có trên OSv2 và cần một property kiểu timestamp trong datasource.</div>
+  </div>
+  <div class="q">
+    <p><strong>4.</strong> <code>hold_note</code> là edit-only property. Dưới chiến lược "most recent value", edit có thắng không?</p>
+    <div class="opts">
+      <button>Chỉ khi timestamp mới hơn</button>
+      <button>Không bao giờ được áp</button>
+      <button>Tuỳ vào thứ tự đến</button>
+      <button>Luôn thắng, bất kể timestamp</button>
+    </div>
+    <div class="why">Edit-only property luôn nhận edit, không so timestamp.</div>
+  </div>
+  <div class="q">
+    <p><strong>5.</strong> Pipeline KPI cần trạng thái CutLot <em>có cả</em> edits. Đọc từ đâu?</p>
+    <div class="opts">
+      <button>Dataset clean gốc từ MES</button>
+      <button>Bảng raw gốc của ERP</button>
+      <button>Materialization của object type CutLot</button>
+      <button>Log của dịch vụ action</button>
+    </div>
+    <div class="why">Materialization = trạng thái mới nhất của mỗi object, đã gồm edits.</div>
+  </div>
+</div>
+
+<h2>5. Thực hành: mini-Funnel bước Merge</h2>
+<p>Dữ liệu nguồn từ MES (<code>source_updated_at</code> là timestamp):</p>
+<pre><code>cut_lot_id  line_id  hold_note  source_updated_at
+CL-01       L07      None       2026-12-22 11:00
+CL-02       L02      None       2026-12-22 08:00</code></pre>
+<p>Bảng edits:</p>
+<pre><code>cut_lot_id  property   value              edited_at
+CL-01       line_id    L05                2026-12-22 10:00
+CL-01       hold_note  Chờ QC đường may   2026-12-22 10:05</code></pre>
+<p>Viết <code>apply_edits(source, edits, pk, strategy, ts_col, edit_only)</code> hỗ trợ <code>"user_edits"</code> và <code>"most_recent"</code>, với <code>hold_note</code> là edit-only. In kết quả của cả hai chiến lược.</p>
+
+<details class="recall">
+  <summary>Kết quả mong đợi và lời giải (mở sau khi tự làm)</summary>
+  <pre><code>user_edits [['CL-01', 'L05', 'Chờ QC đường may'], ['CL-02', 'L02', None]]
+most_recent [['CL-01', 'L07', 'Chờ QC đường may'], ['CL-02', 'L02', None]]</code></pre>
+  <pre><code>import pandas as pd
+
+def apply_edits(source, edits, pk, strategy="user_edits", ts_col=None, edit_only=()):
+    obj = source.set_index(pk).copy()
+    for _, e in edits.sort_values("edited_at").iterrows():
+        if e[pk] not in obj.index:
+            continue
+        p = e["property"]
+        if p in edit_only or strategy == "user_edits":
+            obj.loc[e[pk], p] = e["value"]
+        elif strategy == "most_recent" and e["edited_at"] &gt; obj.loc[e[pk], ts_col]:
+            obj.loc[e[pk], p] = e["value"]
+    return obj.reset_index()
+
+ts = pd.Timestamp
+mes = pd.DataFrame({"cut_lot_id": ["CL-01", "CL-02"], "line_id": ["L07", "L02"],
+                    "hold_note": [None, None],
+                    "source_updated_at": [ts("2026-12-22 11:00"), ts("2026-12-22 08:00")]})
+edits = pd.DataFrame({"cut_lot_id": ["CL-01", "CL-01"], "property": ["line_id", "hold_note"],
+                      "value": ["L05", "Chờ QC đường may"],
+                      "edited_at": [ts("2026-12-22 10:00"), ts("2026-12-22 10:05")]})
+for s in ["user_edits", "most_recent"]:
+    m = apply_edits(mes, edits, "cut_lot_id", s, "source_updated_at", edit_only=("hold_note",))
+    print(s, m[["cut_lot_id", "line_id", "hold_note"]].values.tolist())</code></pre>
+  <p>Kết quả của <code>apply_edits</code> chính là "materialization" của hệ thống tự dựng. Lưu nó thành bảng riêng, đừng ghi đè lên dữ liệu nguồn.</p>
+</details>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính: <a href="https://www.palantir.com/docs/foundry/object-edits/how-edits-applied/">How user edits are applied</a>. Sau đó: <a href="https://www.palantir.com/docs/foundry/object-edits/materializations/">Materializations</a>.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ? Hỏi Claude trong phiên học. Một câu hỏi nên mang theo: ở nhà máy của bạn, property nào nên để MES thắng, property nào để con người thắng?</div>
+
+<nav class="lesson-nav">
+  <a href="0005-funnel-indexing.html">← 0005 · Funnel</a>
+  <a href="0007-action-types.html">0007 · Action types →</a>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

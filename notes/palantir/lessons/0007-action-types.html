@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0007 · Action types · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0007 · Ontology · Động từ</div>
+  <h1>Action types: thay đổi có kiểm soát</h1>
+  <p class="subtitle">Phần OWL không có. Thay đổi trạng thái nhà máy qua một giao dịch có điều kiện, có log và có thể ghi ngược về ERP.</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> thiết kế action <code>holdLotForQc</code> với submission criteria, rules, writeback webhook và side effect; cài đặt nó bằng Python sao cho lỗi ở bất kỳ bước nào cũng không để lại trạng thái dở dang.</p>
+
+<details class="recall">
+  <summary>Ôn bài 0006: vì sao để planner sửa <code>line_id</code> mà MES không biết là rủi ro?</summary>
+  <p>Với chiến lược mặc định, edit thắng vĩnh viễn và MES tiếp tục chạy theo giá trị cũ. Hai hệ thống lệch nhau. Writeback trong action là cách đồng bộ ngược.</p>
+</details>
+
+<h2>1. Action type là gì</h2>
+<p><em>"An action type is the definition of a set of changes or edits to objects, property values, and links."</em> Và <em>"An action is a single transaction that changes the properties of one or more objects."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/action-types/overview/">Action types overview</a>)</span></p>
+
+<h3>Rules</h3>
+<p class="cite">(<a href="https://www.palantir.com/docs/foundry/action-types/rules/">Rules</a>)</p>
+<ul>
+  <li><strong>Ontology rules</strong>: Create object, Modify object(s), Delete object(s), Create link(s) / Delete link (cho many-to-many), Function rule.</li>
+  <li><strong>Side effect rules</strong>: Notification, Webhooks.</li>
+  <li>Link qua foreign key: <em>"one has to use the Modify object rule to explicitly modify the foreign key property."</em> Chuyển CutLot sang chuyền khác nghĩa là sửa <code>line_id</code>.</li>
+  <li>Function rule: <em>"When this rule is present, no other rule may be configured."</em> Logic phức tạp thì gói hết vào function.</li>
+</ul>
+
+<h3>Submission criteria</h3>
+<p><em>"Actions can only be submitted if all the submission criteria are met."</em> Điều kiện dựa trên "Current user" (nhóm, thuộc tính), "Parameter" và "Execution context", kèm thông báo lỗi riêng. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/action-types/submission-criteria/">Submission criteria</a>)</span></p>
+
+<h3>Webhooks: writeback và side effect</h3>
+<p class="cite">(<a href="https://www.palantir.com/docs/foundry/action-types/webhooks/">Webhooks</a>)</p>
+<table>
+  <tr><th></th><th>Writeback</th><th>Side effect</th></tr>
+  <tr><td>Khi nào chạy</td><td><em>"before any other rules are evaluated"</em></td><td><em>"after other rules are evaluated"</em></td></tr>
+  <tr><td>Nếu lỗi</td><td><em>"no other changes will be made"</em></td><td>Best-effort; action vẫn thành công</td></tr>
+  <tr><td>Số lượng</td><td>Chỉ một webhook writeback mỗi action</td><td>Nhiều</td></tr>
+</table>
+<div class="aside">Rủi ro còn lại, docs nói thẳng: <em>"the external request may succeed but Ontology changes could fail."</em> ERP đã chặn xuất hàng nhưng Ontology không ghi được trạng thái giữ lô. Hệ thống ngoài nên nhận một mã tham chiếu và cho phép gọi lại an toàn (idempotent).</div>
+
+<h3>Functions</h3>
+<p><em>"Functions enable code authors to write logic that can be executed quickly in operational contexts."</em> Viết bằng TypeScript hoặc Python, đọc object, đi theo link và tạo Ontology edits. Ví dụ <code>releaseQcHold</code> cần kiểm tra mọi QcInspection gần nhất của lô đều PASS: đây là logic cho function. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/functions/overview/">Functions</a>)</span></p>
+
+<h2>2. Thiết kế holdLotForQc</h2>
+<p class="cite">Thiết kế minh hoạ, không lấy từ Palantir.</p>
+<table>
+  <tr><th>Thành phần</th><th>Nội dung</th></tr>
+  <tr><td>Parameters</td><td><code>cut_lot_id</code>, <code>defect_code</code>, <code>note</code></td></tr>
+  <tr><td>Submission criteria</td><td>User thuộc nhóm QC; lô tồn tại và chưa ON_HOLD</td></tr>
+  <tr><td>Writeback webhook</td><td>Gọi ERP chặn xuất hàng lô này, nhận mã tham chiếu</td></tr>
+  <tr><td>Rules</td><td>Create <code>QcHold</code>; Modify <code>CutLot.status = ON_HOLD</code></td></tr>
+  <tr><td>Side effect</td><td>Thông báo tổ trưởng chuyền</td></tr>
+  <tr><td>Log</td><td>Ai, lúc nào, tham số, số edit</td></tr>
+</table>
+
+<h2>3. Luyện tập</h2>
+<div class="quiz" data-key="1,3,0,2,1">
+  <div class="q">
+    <p><strong>1.</strong> Writeback webhook gọi ERP thất bại (timeout). Ontology ra sao?</p>
+    <div class="opts">
+      <button>Edit vẫn áp, ERP sau</button>
+      <button>Không có thay đổi nào</button>
+      <button>Chỉ áp một nửa edit</button>
+      <button>Tự thử lại mãi mãi</button>
+    </div>
+    <div class="why">Writeback chạy trước mọi rule; lỗi thì "no other changes will be made".</div>
+  </div>
+  <div class="q">
+    <p><strong>2.</strong> Chuyển CutLot sang chuyền khác (link N:1 qua foreign key <code>line_id</code>). Dùng rule nào?</p>
+    <div class="opts">
+      <button>Create link, thêm cặp mới</button>
+      <button>Delete object rồi tạo lại</button>
+      <button>Chỉ gửi notification đổi chuyền</button>
+      <button>Modify object, đổi foreign key</button>
+    </div>
+    <div class="why">Link qua foreign key được đổi bằng Modify object trên property foreign key. Create/Delete link dành cho M:N.</div>
+  </div>
+  <div class="q">
+    <p><strong>3.</strong> Chỉ nhóm QC được giữ lô. Đặt ràng buộc này ở đâu?</p>
+    <div class="opts">
+      <button>Submission criteria theo current user</button>
+      <button>Side effect webhook sau cùng</button>
+      <button>Title key của object CutLot</button>
+      <button>Primary key của object QcHold</button>
+    </div>
+    <div class="why">Submission criteria kiểm tra user, tham số và ngữ cảnh trước khi cho submit.</div>
+  </div>
+  <div class="q">
+    <p><strong>4.</strong> Action đã có Function rule. Thêm một Modify object rule nữa được không?</p>
+    <div class="opts">
+      <button>Được, thêm bao nhiêu cũng được</button>
+      <button>Được, nếu đặt rule trước function</button>
+      <button>Không, function rule phải đứng riêng</button>
+      <button>Chỉ khi có thêm writeback webhook</button>
+    </div>
+    <div class="why">"When this rule is present, no other rule may be configured." Đưa mọi edit vào trong function.</div>
+  </div>
+  <div class="q">
+    <p><strong>5.</strong> Side effect gửi email cho tổ trưởng sau khi giữ lô; server email lỗi. Kết quả?</p>
+    <div class="opts">
+      <button>Toàn bộ action bị huỷ bỏ</button>
+      <button>Action vẫn thành công bình thường</button>
+      <button>Edit bị hoàn tác sau đó</button>
+      <button>Webhook writeback chạy lại lần nữa</button>
+    </div>
+    <div class="why">Side effect chạy sau và là best-effort, không làm hỏng action đã commit.</div>
+  </div>
+</div>
+
+<h2>4. Thực hành: cài đặt holdLotForQc</h2>
+<p>Store ban đầu: <code>{"CutLot": {"CL-01": {"status": "SEWING", "line_id": "L05"}}, "QcHold": {}}</code>. Viết <code>hold_lot_for_qc(store, user, cut_lot_id, defect_code, note, writeback, notify)</code>:</p>
+<ol>
+  <li>Kiểm submission criteria, sai thì <code>raise ActionError</code> với thông báo rõ ràng.</li>
+  <li>Gọi <code>writeback</code> <em>trước</em>; nếu nó raise thì store không đổi gì.</li>
+  <li>Áp hai rule <em>nguyên tử</em>: sửa trên bản sao rồi mới thay store.</li>
+  <li>Ghi action log; gọi <code>notify</code> trong <code>try</code>, lỗi thì bỏ qua.</li>
+</ol>
+<p>Chạy 3 lần: (a) user nhóm Planning; (b) user QC nhưng ERP timeout; (c) user QC, ERP ok, email lỗi.</p>
+
+<details class="recall">
+  <summary>Kết quả mong đợi và lời giải (mở sau khi tự làm)</summary>
+  <pre><code>ActionError Chỉ nhóm QC được giữ lô. | status: SEWING
+ConnectionError ERP timeout | status: SEWING
+OK HOLD|CL-01|ERP-7781
+{'CL-01': {'status': 'ON_HOLD', 'line_id': 'L05'}} 1 1</code></pre>
+  <pre><code>from dataclasses import dataclass, field
+from datetime import datetime
+import copy
+
+class ActionError(Exception):
+    pass
+
+@dataclass
+class User:
+    name: str
+    groups: set = field(default_factory=set)
+
+store = {"CutLot": {"CL-01": {"status": "SEWING", "line_id": "L05"}}, "QcHold": {}}
+action_log = []
+
+def hold_lot_for_qc(store, user, cut_lot_id, defect_code, note, writeback, notify):
+    lot = store["CutLot"].get(cut_lot_id)
+    if "QC" not in user.groups:
+        raise ActionError("Chỉ nhóm QC được giữ lô.")
+    if lot is None or lot["status"] == "ON_HOLD":
+        raise ActionError("Lô không tồn tại hoặc đang bị giữ.")
+    ext = writeback({"cut_lot_id": cut_lot_id, "block_shipment": True})
+    hold_id = f"HOLD|{cut_lot_id}|{ext['ref']}"
+    new = copy.deepcopy(store)
+    new["QcHold"][hold_id] = {"cut_lot_id": cut_lot_id, "defect_code": defect_code, "note": note}
+    new["CutLot"][cut_lot_id]["status"] = "ON_HOLD"
+    store.clear(); store.update(new)
+    action_log.append({"action": "holdLotForQc", "user": user.name, "at": datetime.now().isoformat(timespec="seconds"),
+                       "params": {"cut_lot_id": cut_lot_id, "defect_code": defect_code}, "edits": 2})
+    try:
+        notify(f"Lô {cut_lot_id} bị giữ: {defect_code}")
+    except Exception:
+        pass
+    return hold_id
+
+def erp_ok(payload): return {"ref": "ERP-7781"}
+def erp_down(payload): raise ConnectionError("ERP timeout")
+def notify_down(msg): raise RuntimeError("SMTP lỗi")
+
+for user, wb in [(User("Lan", {"Planning"}), erp_ok), (User("Mai", {"QC"}), erp_down), (User("Mai", {"QC"}), erp_ok)]:
+    try:
+        print("OK", hold_lot_for_qc(store, user, "CL-01", "SEAM-OPEN", "Hở đường may", wb, notify_down))
+    except Exception as e:
+        print(type(e).__name__, e, "| status:", store["CutLot"]["CL-01"]["status"])
+print(store["CutLot"], len(store["QcHold"]), len(action_log))</code></pre>
+  <p>Primary key của <code>QcHold</code> được ghép từ lô và mã tham chiếu ERP, nên deterministic (bài 0001). Đây là object type <em>không có datasource</em>: mọi object của nó do action tạo ra.</p>
+</details>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính: <a href="https://www.palantir.com/docs/foundry/action-types/webhooks/">Webhooks</a>. Sau đó: <a href="https://www.palantir.com/docs/foundry/action-types/rules/">Rules</a> và <a href="https://www.palantir.com/docs/foundry/action-types/submission-criteria/">Submission criteria</a>.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/rdf-vs-palantir.html">Đối chiếu RDF/OWL ↔ Palantir</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ? Hỏi Claude trong phiên học. Thử tự thiết kế thêm <code>reassignSewingLine</code> rồi gửi để được nhận xét.</div>
+
+<nav class="lesson-nav">
+  <a href="0006-user-edits.html">← 0006 · User edits</a>
+  <a href="0008-security.html">0008 · Security →</a>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

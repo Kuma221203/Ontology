@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Mục lục · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Phần 2 · Ontology vận hành kiểu Palantir</div>
+  <h1>Mục lục khoá</h1>
+  <p class="subtitle">Từ data layer tới ontology rồi tới action và agent, dựng lại bằng Python cho nhà máy may. Mỗi bài khoảng 20-30 phút: đọc, quiz, một bài thực hành.</p>
+</header>
+
+<p class="goal"><strong>Mục tiêu (<a href="MISSION.md">MISSION.md</a>):</strong> tự dựng hệ thống kiểu Foundry bằng công cụ mã nguồn mở với dữ liệu mẫu: ERP/MES/Excel → data layer có kiểm soát → ontology → action có writeback → agent.</p>
+
+<table>
+  <tr><th>#</th><th>Bài</th><th>Tầng</th><th>Thực hành</th></tr>
+  <tr><td>0001</td><td><a href="lessons/0001-mot-dong-mot-object.html">Một dòng = một object</a></td><td>Data → Ontology</td><td>PK check cho bảng QC</td></tr>
+  <tr><td>0002</td><td><a href="lessons/0002-sync-va-transaction.html">Từ ERP vào dataset: sync và transaction</a></td><td>Ingestion</td><td>Dataset có transaction</td></tr>
+  <tr><td>0003</td><td><a href="lessons/0003-transform-va-expectations.html">Transform và data expectations</a></td><td>Transform</td><td>Chuẩn hoá ERP + expectations</td></tr>
+  <tr><td>0004</td><td><a href="lessons/0004-link-types.html">Link types</a></td><td>Ontology</td><td>Nhu cầu vật tư qua BomLine</td></tr>
+  <tr><td>0005</td><td><a href="lessons/0005-funnel-indexing.html">Funnel: dữ liệu vào Ontology</a></td><td>Indexing</td><td>Changelog + quyết định reindex</td></tr>
+  <tr><td>0006</td><td><a href="lessons/0006-user-edits.html">User edits và conflict resolution</a></td><td>Writeback</td><td>Merge edits hai chiến lược</td></tr>
+  <tr><td>0007</td><td><a href="lessons/0007-action-types.html">Action types</a></td><td>Ontology · động từ</td><td>holdLotForQc nguyên tử</td></tr>
+  <tr><td>0008</td><td><a href="lessons/0008-security.html">Security</a></td><td>Governance</td><td>Lan truyền marking</td></tr>
+  <tr><td>0009</td><td><a href="lessons/0009-agent-tools.html">Agent dùng Ontology qua tools</a></td><td>AI</td><td>Tool layer + eval</td></tr>
+</table>
+
+<h2>Reference</h2>
+<ul>
+  <li><a href="reference/glossary.html">Glossary</a>: thuật ngữ dùng thống nhất trong mọi bài.</li>
+  <li><a href="reference/primary-key-checklist.html">Checklist primary key</a></li>
+  <li><a href="reference/rdf-vs-palantir.html">Đối chiếu RDF/OWL ↔ Palantir</a></li>
+  <li>Đề cương nghiên cứu đầy đủ: <code>../../research/palantir-foundry-concepts.md</code></li>
+</ul>
+
+<div class="aside">Cách học: làm quiz <em>trước</em> khi mở phần giải thích, tự viết code phần thực hành rồi mới mở lời giải. Vài ngày sau, mở lại phần "Ôn" ở đầu bài kế tiếp để nhớ lâu hơn. Mọi câu hỏi cứ hỏi Claude trong phiên học.</div>
+</main>
+</body>
+</html>

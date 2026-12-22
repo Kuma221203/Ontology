@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0003 · Transform và data expectations · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0003 · Data layer · Transform</div>
+  <h1>Transform và data expectations: từ raw đến clean</h1>
+  <p class="subtitle">Chốt chặn chất lượng nằm trước Ontology. Dữ liệu bẩn bị chặn ở build, không lọt vào object.</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> viết transform chuẩn hoá bảng ERP bẩn và gắn các expectation (primary key, giá trị hợp lệ, danh mục) để huỷ build khi dữ liệu sai, giữ nguyên bản clean cũ.</p>
+
+<details class="recall">
+  <summary>Ôn bài 0002: một batch sync lỗi giữa chừng thì dataset đích ra sao?</summary>
+  <p>Transaction bị abort, không dữ liệu nào của lần chạy đó được commit. Dataset vẫn ở phiên bản trước. Build cũng dùng cùng cơ chế transaction này.</p>
+</details>
+
+<h2>1. Build và transform</h2>
+<p><em>"A Build is the mechanism used to compute new versions of datasets in Foundry."</em> Mỗi job được mô tả bởi một <strong>JobSpec</strong> (<em>"a definition of how a job should be constructed"</em>). Dataset đã "fresh" thì không bị tính lại: <em>"If an output dataset is fresh, it will not be recomputed in subsequent builds"</em>, trừ khi force build. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-integration/builds/">Builds</a>)</span></p>
+
+<p>Transform là code (Python, SQL, Java) hoặc pipeline kéo-thả biến dataset raw thành dataset clean. Đây là nơi bạn làm những việc mà bài 0001 đòi hỏi: chuẩn hoá mã, ghép primary key, bỏ dòng trùng.</p>
+
+<h3>Incremental transform</h3>
+<p>Transform incremental đọc input ở mode <code>added</code> (chỉ phần mới thêm). Hai lưu ý từ docs <span class="cite">(<a href="https://www.palantir.com/docs/foundry/transforms-python/incremental-overview/">Incremental transforms</a>)</span>:</p>
+<ul>
+  <li>Join hai input cùng đọc incremental <em>"requires special handling"</em>.</li>
+  <li><em>"The Code Repositories preview feature always runs transforms in non-incremental mode."</em> Preview kiểu này không phản ánh đúng hành vi incremental.</li>
+</ul>
+
+<h2>2. Data expectations</h2>
+<p><em>"Data Expectations are defined on the dataset transform in the relevant Code Repository."</em> Khi một check thất bại, <em>"the build can either be aborted or resumed with a warning."</em> Có sẵn expectation cho primary key, ví dụ <code>E.primary_key('c1')</code>. <span class="cite">(<a href="https://palantir.com/docs/foundry/maintaining-pipelines/define-data-expectations/">Define data expectations</a> · <a href="https://palantir.com/docs/foundry/transforms-python/data-expectations-reference/">Reference</a>)</span></p>
+
+<p>Vì sao điều này quan trọng với Ontology? Bài 0001: primary key trùng làm Funnel lỗi <em>ở bước index</em>. Expectation bắt lỗi đó <em>sớm hơn một bước</em>, ngay tại transform, với thông báo rõ dòng nào sai.</p>
+
+<details class="recall">
+  <summary>Nối với Tuần 6: expectations giống gì bạn đã học?</summary>
+  <p>Giống <strong>SHACL</strong>: kiểm tra closed-world trên dữ liệu thật (sh:minCount, sh:in, sh:datatype). OWL restriction thì không làm được việc này vì OWL là open-world.</p>
+</details>
+
+<h2>3. Data Lineage</h2>
+<p><em>"Data Lineage is an interactive tool that facilitates a holistic view of how data flows through the Foundry platform."</em> Khi một object hiển thị sai, lineage cho bạn lần ngược về transform và source sinh ra nó. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/data-lineage/overview/">Data Lineage</a>)</span> Trong hệ thống tự dựng, lineage tối thiểu là một dict <code>dataset → [input]</code>. Bài 0008 sẽ dùng chính dict này để lan truyền marking.</p>
+
+<h2>4. Luyện tập</h2>
+<div class="quiz" data-key="1,3,0,2,1">
+  <div class="q">
+    <p><strong>1.</strong> Nên đặt kiểm tra primary key ở đâu để chặn dữ liệu xấu sớm nhất trong Foundry?</p>
+    <div class="opts">
+      <button>Sau khi object đã index</button>
+      <button>Trong transform tạo clean dataset</button>
+      <button>Trong app hiển thị object</button>
+      <button>Trong file Excel nguồn gốc</button>
+    </div>
+    <div class="why">Expectation trên transform chặn ngay khi build. Kiểm ở file Excel thì bạn không kiểm soát được; kiểm sau index là quá muộn.</div>
+  </div>
+  <div class="q">
+    <p><strong>2.</strong> Expectation <code>qty &gt;= 0</code> cấu hình để huỷ build bị vi phạm. Điều gì xảy ra?</p>
+    <div class="opts">
+      <button>Dòng lỗi tự bị xoá</button>
+      <button>Qty tự đổi thành 0</button>
+      <button>Ontology hiện cảnh báo đỏ</button>
+      <button>Build có thể bị huỷ</button>
+    </div>
+    <div class="why">Expectation không tự sửa dữ liệu. Nó huỷ build (hoặc chỉ cảnh báo, tuỳ cấu hình). Sửa dữ liệu là quyết định của con người.</div>
+  </div>
+  <div class="q">
+    <p><strong>3.</strong> Bạn bấm preview trong Code Repositories cho một transform incremental. Nó chạy thế nào?</p>
+    <div class="opts">
+      <button>Luôn chạy kiểu không incremental</button>
+      <button>Chỉ đọc các dòng mới</button>
+      <button>Giống hệt lần build thật</button>
+      <button>Không chạy được với incremental</button>
+    </div>
+    <div class="why">Docs: preview của Code Repositories <em>always</em> chạy non-incremental (preview trong VS Code thì tôn trọng incremental).</div>
+  </div>
+  <div class="q">
+    <p><strong>4.</strong> Transform join hai input, cả hai cùng đọc incremental. Docs nói gì?</p>
+    <div class="opts">
+      <button>Luôn an toàn, không cần lo</button>
+      <button>Foundry tự động chuyển sang snapshot</button>
+      <button>Cần cách xử lý đặc biệt</button>
+      <button>Không bao giờ được phép join</button>
+    </div>
+    <div class="why">"Requires special handling": dòng mới bên A có thể cần khớp với dòng <em>cũ</em> bên B, mà phần cũ đó không nằm trong mode added.</div>
+  </div>
+  <div class="q">
+    <p><strong>5.</strong> Input không đổi, dataset đầu ra đang "fresh". Bạn chạy build lại. Điều gì xảy ra?</p>
+    <div class="opts">
+      <button>Luôn luôn tính lại từ đầu</button>
+      <button>Không tính lại trừ khi force</button>
+      <button>Bị xoá đi rồi tạo lại</button>
+      <button>Báo lỗi vì không thay đổi</button>
+    </div>
+    <div class="why">Build bỏ qua dataset fresh để tiết kiệm compute; force build mới tính lại tất cả.</div>
+  </div>
+</div>
+
+<h2>5. Thực hành: transform + expectations</h2>
+<p>Bảng raw từ ERP (gõ tay nên bẩn):</p>
+<table>
+  <tr><th>PO No</th><th>Style</th><th>Qty</th><th>Line</th></tr>
+  <tr><td>" po-26-0412"</td><td>st a123</td><td>1,200</td><td>Line 1</td></tr>
+  <tr><td>"PO-26-0413 "</td><td>ST-A123</td><td>800</td><td>L03</td></tr>
+  <tr><td>PO-26-0414</td><td>"st-b550 "</td><td>2,500</td><td>chuyền 3</td></tr>
+  <tr><td>po-26-0415</td><td>ST B550</td><td>-600</td><td>Line 9</td></tr>
+</table>
+<ol>
+  <li><code>transform(raw)</code>: trả về <code>po_no</code> (trim, upper), <code>style_code</code> (dạng <code>ST-A123</code>), <code>qty</code> (int, bỏ dấu phẩy), <code>line_id</code> (dạng <code>L01</code>).</li>
+  <li>Ba expectation trả về list lỗi: primary key <code>po_no</code> unique, <code>qty &gt;= 0</code>, <code>line_id</code> thuộc danh mục <code>L01..L05</code>.</li>
+  <li><code>build(raw, lines, current_clean)</code>: có lỗi thì <code>raise ExpectationFailed</code>; bản clean hiện tại phải giữ nguyên.</li>
+  <li>Sửa dòng 4 thành qty 600, Line 4, rồi build lại.</li>
+</ol>
+
+<details class="recall">
+  <summary>Kết quả mong đợi và lời giải (mở sau khi tự làm)</summary>
+  <pre><code>Build bị huỷ: ['qty &gt;= 0: [3]', "line_id thuộc danh mục: ['L09']"]
+clean vẫn giữ bản cũ, số dòng: 0
+        po_no style_code   qty line_id
+0  PO-26-0412    ST-A123  1200     L01
+1  PO-26-0413    ST-A123   800     L03
+2  PO-26-0414    ST-B550  2500     L03
+3  PO-26-0415    ST-B550   600     L04</code></pre>
+  <pre><code>import pandas as pd
+
+class ExpectationFailed(Exception):
+    pass
+
+def expect_primary_key(df, cols):
+    dup = df[df.duplicated(cols, keep=False)]
+    return [] if dup.empty else [f"primary_key{cols}: {len(dup)} dòng trùng"]
+
+def expect_non_negative(df, col):
+    bad = df[df[col] &lt; 0]
+    return [] if bad.empty else [f"{col} &gt;= 0: {list(bad.index)}"]
+
+def expect_in(df, col, allowed):
+    bad = df[~df[col].isin(allowed)]
+    return [] if bad.empty else [f"{col} thuộc danh mục: {sorted(set(bad[col]))}"]
+
+def transform(raw):
+    return pd.DataFrame({
+        "po_no": raw["PO No"].str.strip().str.upper(),
+        "style_code": raw["Style"].str.strip().str.upper().str.replace(" ", "-"),
+        "qty": raw["Qty"].str.replace(",", "").astype(int),
+        "line_id": raw["Line"].str.extract(r"(\d+)")[0].astype(int).map(lambda n: f"L{n:02d}"),
+    })
+
+def build(raw, lines, current_clean):
+    clean = transform(raw)
+    errors = (expect_primary_key(clean, ["po_no"]) + expect_non_negative(clean, "qty")
+              + expect_in(clean, "line_id", lines))
+    if errors:
+        raise ExpectationFailed(errors)
+    return clean
+
+raw = pd.DataFrame({
+    "PO No": [" po-26-0412", "PO-26-0413 ", "PO-26-0414", "po-26-0415"],
+    "Style": ["st a123", "ST-A123", "st-b550 ", "ST B550"],
+    "Qty":   ["1,200", "800", "2,500", "-600"],
+    "Line":  ["Line 1", "L03", "chuyền 3", "Line 9"],
+})
+lines = ["L01", "L02", "L03", "L04", "L05"]
+current = pd.DataFrame()
+try:
+    current = build(raw, lines, current)
+except ExpectationFailed as e:
+    print("Build bị huỷ:", e.args[0]); print("clean vẫn giữ bản cũ, số dòng:", len(current))
+fixed = raw.copy(); fixed.loc[3, ["Qty", "Line"]] = ["600", "Line 4"]
+current = build(fixed, lines, current); print(current)</code></pre>
+  <p>Một mẫu thiết kế khác (khuyến nghị, không từ docs): thay vì huỷ cả build, tách dòng lỗi sang dataset <code>quarantine</code> để QC xử lý, phần sạch vẫn đi tiếp. Đổi lại, ontology sẽ thiếu những dòng đó. Bạn chọn cách nào cho bảng đơn hàng? Cho bảng QC?</p>
+</details>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính: <a href="https://palantir.com/docs/foundry/transforms-python/data-expectations-reference/">Data expectations reference</a>. Sau đó: <a href="https://www.palantir.com/docs/foundry/transforms-python/incremental-overview/">Incremental transforms</a>.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/primary-key-checklist.html">Checklist primary key</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ? Hỏi Claude trong phiên học. Dán code phần thực hành để được nhận xét.</div>
+
+<nav class="lesson-nav">
+  <a href="0002-sync-va-transaction.html">← 0002 · Sync và transaction</a>
+  <a href="0004-link-types.html">0004 · Link types →</a>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

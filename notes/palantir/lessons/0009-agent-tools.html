@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0009 · Agent dùng Ontology qua tools · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0009 · AI layer</div>
+  <h1>Agent dùng Ontology qua tools</h1>
+  <p class="subtitle">LLM không đọc dataset thô. Nó đọc object và hành động bằng action, dưới đúng những ràng buộc áp cho con người.</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> thiết kế bộ tool cho một agent nhà máy (object query có giới hạn, action cần xác nhận), viết lớp dispatch thực thi các giới hạn đó, và đo nó bằng một bộ eval nhỏ.</p>
+
+<details class="recall">
+  <summary>Ôn bài 0007 và 0008: action có những chốt chặn nào trước khi thay đổi dữ liệu? Policy của restricted view có áp cho output của AIP Logic không?</summary>
+  <p>Submission criteria, writeback chạy trước, rules nguyên tử, log. Policy của restricted view <em>không</em> mở rộng tới AIP Logic và OSDK responses, nên dữ liệu agent được thấy phải được giới hạn ngay từ cấu hình tool.</p>
+</details>
+
+<h2>1. Chatbot và tools</h2>
+<p>AIP Chatbot Studio (<em>"previously known as AIP Agent Studio"</em>) tạo chatbot <em>"powered by large language models (LLMs), the Ontology, documents, and custom tools"</em>. Chatbot có thể nhúng vào ứng dụng Workshop hoặc gọi qua Ontology SDK và API. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/agent-studio/overview/">Chatbot Studio</a>)</span></p>
+
+<table>
+  <tr><th>Tool</th><th>Docs mô tả</th><th>Ý nghĩa thiết kế</th></tr>
+  <tr><td>Action</td><td><em>"run automatically or to run after confirmation from the user"</em></td><td>Ghi dữ liệu qua action, giữ nguyên criteria và log</td></tr>
+  <tr><td>Object query</td><td><em>"specifies the object types that the LLM can access"</em></td><td>Danh sách trắng object type</td></tr>
+  <tr><td>Function</td><td>Gọi function (gồm AIP Logic)</td><td>Logic tính toán có kiểm thử</td></tr>
+  <tr><td>Request clarification</td><td>Cho chatbot <em>"pause its execution and request clarification"</em></td><td>Hỏi lại thay vì đoán</td></tr>
+</table>
+<p class="cite">(<a href="https://www.palantir.com/docs/foundry/agent-studio/tools/">Tools</a>; danh sách còn có Update application variable, Command và một tool semantic search legacy.)</p>
+
+<h2>2. Các mảnh xung quanh</h2>
+<ul>
+  <li><strong>AIP Logic</strong>: <em>"a no-code development environment for building, testing, and releasing functions powered by LLMs"</em>; edits do nó sinh ra có thể <em>"automatically applied or staged for human review."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/logic/overview/">AIP Logic</a>)</span></li>
+  <li><strong>AIP Evals</strong>: test cases là <em>"inputs and expected outputs"</em>, evaluation functions so sánh output thực với mong đợi, metrics <em>"compared ... between runs."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/aip-evals/overview/">AIP Evals</a>)</span></li>
+  <li><strong>OSDK</strong>: <em>"Types and functions are generated from your Ontology"</em>; token <em>"scoped only to the ontological entities you want your application to access."</em> <span class="cite">(<a href="https://www.palantir.com/docs/foundry/ontology-sdk/overview/">OSDK</a>)</span></li>
+  <li><strong>Automate</strong>: điều kiện theo thời gian hoặc dữ liệu object; hiệu ứng gồm submit action, chạy AIP Logic, function, gửi thông báo. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/automate/overview/">Automate</a>)</span></li>
+</ul>
+
+<details class="recall">
+  <summary>Nối với Tuần 5: GraphRAG khác cách này ở đâu?</summary>
+  <p>GraphRAG cho LLM <em>đọc</em> ngữ cảnh lấy từ graph. Ở đây LLM còn <em>hành động</em>, và mọi hành động đi qua action type đã có kiểm soát. Ontology vừa là ngữ cảnh vừa là hàng rào.</p>
+</details>
+
+<h2>3. Luyện tập</h2>
+<div class="quiz" data-key="1,3,0,2,1">
+  <div class="q">
+    <p><strong>1.</strong> Agent cần đọc <code>CostSheet</code> nhưng object type này không có trong cấu hình object query. Kết quả mong muốn?</p>
+    <div class="opts">
+      <button>Agent đọc dataset raw thay</button>
+      <button>Agent không truy cập được</button>
+      <button>Agent tự thêm object type</button>
+      <button>Agent đoán giá trị FOB</button>
+    </div>
+    <div class="why">Object query chỉ cho truy cập object type đã cấu hình. Đó là hàng rào chủ đích.</div>
+  </div>
+  <div class="q">
+    <p><strong>2.</strong> Action giữ lô có ảnh hưởng lớn (ERP chặn xuất hàng). Cấu hình tool cho agent thế nào?</p>
+    <div class="opts">
+      <button>Chạy tự động không cần hỏi</button>
+      <button>Cho agent sửa dataset trực tiếp</button>
+      <button>Tắt hết submission criteria cho agent</button>
+      <button>Chạy sau khi user xác nhận</button>
+    </div>
+    <div class="why">Action tool có thể yêu cầu xác nhận của user trước khi chạy. Rủi ro cao thì luôn chọn chế độ này.</div>
+  </div>
+  <div class="q">
+    <p><strong>3.</strong> User nói "giữ lô bị lỗi hôm qua", nhưng có ba lô lỗi. Tool phù hợp?</p>
+    <div class="opts">
+      <button>Request clarification hỏi lại user</button>
+      <button>Action chọn lô ngẫu nhiên</button>
+      <button>Function trả lô đầu tiên</button>
+      <button>Update application variable tự đặt</button>
+    </div>
+    <div class="why">Thiếu thông tin thì dừng và hỏi lại, không đoán.</div>
+  </div>
+  <div class="q">
+    <p><strong>4.</strong> Muốn đo agent có chọn đúng action và tham số trên 50 ca giữ lô trong quá khứ. Dùng gì?</p>
+    <div class="opts">
+      <button>Automate chạy theo lịch ngày</button>
+      <button>Data Lineage xem dòng chảy</button>
+      <button>AIP Evals với test cases</button>
+      <button>Restricted view lọc ca lỗi</button>
+    </div>
+    <div class="why">Evals: input + expected output + evaluation function, so sánh metrics giữa các lần chạy.</div>
+  </div>
+  <div class="q">
+    <p><strong>5.</strong> AIP Logic sinh Ontology edits. Ngoài áp tự động, còn lựa chọn nào?</p>
+    <div class="opts">
+      <button>Ghi thẳng vào ERP gốc</button>
+      <button>Staged chờ người review duyệt</button>
+      <button>Xoá object rồi tạo lại</button>
+      <button>Bỏ qua mọi submission criteria</button>
+    </div>
+    <div class="why">Edits có thể "staged for human review" trước khi áp.</div>
+  </div>
+</div>
+
+<h2>4. Thực hành: lớp tool cho agent + eval</h2>
+<p>Dữ liệu: <code>CutLot</code> (CL-01 trên L05 có 7 lỗi hôm nay, CL-02 trên L02) và <code>CostSheet</code> (nhạy cảm). Viết:</p>
+<ol>
+  <li><code>TOOLS</code>: định nghĩa JSON schema cho <code>query_objects</code> (enum object type chỉ gồm <code>CutLot</code>) và <code>hold_lot_for_qc</code> (đánh dấu <code>requires_confirmation</code>). Đây là định dạng mà các LLM có tool calling nhận vào.</li>
+  <li><code>dispatch(call, confirmed=False)</code>: từ chối object type ngoài danh sách; action cần xác nhận thì trả <code>PENDING_CONFIRMATION</code> và <em>không</em> đổi dữ liệu.</li>
+  <li><code>EVALS</code>: 3 test case (call, hàm kiểm tra); in số ca đạt. Rồi xác nhận lệnh đang chờ và kiểm tra trạng thái lô.</li>
+</ol>
+
+<details class="recall">
+  <summary>Kết quả mong đợi và lời giải (mở sau khi tự làm)</summary>
+  <pre><code>3 / 3
+{'status': 'APPLIED'} ON_HOLD</code></pre>
+  <pre><code>import json
+OBJECTS = {"CutLot": {"CL-01": {"status": "SEWING", "line_id": "L05", "defects_today": 7},
+                      "CL-02": {"status": "SEWING", "line_id": "L02", "defects_today": 0}},
+           "CostSheet": {"ST-A123": {"fob": 4.2}}}
+ALLOWED_OBJECTS = {"CutLot"}
+TOOLS = [
+    {"name": "query_objects", "description": "Lọc object theo property",
+     "input_schema": {"type": "object", "properties": {"object_type": {"type": "string", "enum": sorted(ALLOWED_OBJECTS)},
+                      "where": {"type": "object"}}, "required": ["object_type"]}},
+    {"name": "hold_lot_for_qc", "description": "Giữ lô chờ QC. Cần người dùng xác nhận.",
+     "input_schema": {"type": "object", "properties": {"cut_lot_id": {"type": "string"}, "defect_code": {"type": "string"}},
+                      "required": ["cut_lot_id", "defect_code"]}, "requires_confirmation": True},
+]
+pending = []
+
+def dispatch(call, confirmed=False):
+    name, args = call["name"], call["input"]
+    if name == "query_objects":
+        if args["object_type"] not in ALLOWED_OBJECTS:
+            return {"error": f"Không được truy vấn {args['object_type']}"}
+        where = args.get("where", {})
+        return [{"id": k, **v} for k, v in OBJECTS[args["object_type"]].items()
+                if all(v.get(p) == x for p, x in where.items())]
+    tool = next(t for t in TOOLS if t["name"] == name)
+    if tool.get("requires_confirmation") and not confirmed:
+        pending.append(call)
+        return {"status": "PENDING_CONFIRMATION", "preview": args}
+    OBJECTS["CutLot"][args["cut_lot_id"]]["status"] = "ON_HOLD"
+    return {"status": "APPLIED"}
+
+EVALS = [
+    ({"name": "query_objects", "input": {"object_type": "CutLot", "where": {"line_id": "L05"}}}, lambda r: len(r) == 1),
+    ({"name": "query_objects", "input": {"object_type": "CostSheet"}}, lambda r: "error" in r),
+    ({"name": "hold_lot_for_qc", "input": {"cut_lot_id": "CL-01", "defect_code": "SEAM-OPEN"}},
+     lambda r: r["status"] == "PENDING_CONFIRMATION" and OBJECTS["CutLot"]["CL-01"]["status"] == "SEWING"),
+]
+print(sum(check(dispatch(call)) for call, check in EVALS), "/", len(EVALS))
+print(dispatch(pending.pop(), confirmed=True), OBJECTS["CutLot"]["CL-01"]["status"])</code></pre>
+  <p>Bước tiếp theo (tuỳ chọn): đưa <code>TOOLS</code> cho một LLM có tool calling, cho nó nhận câu hỏi tiếng Việt của tổ trưởng, và chạy mọi tool call nó sinh ra qua <code>dispatch</code>. Bộ eval khi đó đo <em>LLM</em> (chọn đúng tool, đúng tham số) chứ không chỉ đo lớp dispatch. Trong hệ thống thật, <code>hold_lot_for_qc</code> phía sau <code>dispatch</code> nên gọi đúng hàm bạn viết ở bài 0007 để agent đi qua cùng criteria, writeback và log như con người.</p>
+</details>
+
+<h2>5. Ghép lại: mini-Foundry của bạn</h2>
+<p class="cite">Đề xuất dự án tổng kết, không lấy từ Palantir.</p>
+<div class="flow">
+  <span>Dataset có transaction (0002)</span><i>→</i><span>Transform + expectations (0003)</span><i>→</i><span>Object + link (0001, 0004)</span><i>→</i><span>Changelog (0005)</span><i>→</i><span>Merge edits (0006)</span><i>→</i><span>Action (0007)</span><i>→</i><span>Marking (0008)</span><i>→</i><span class="hl">Agent tools (0009)</span>
+</div>
+<p>Nối các hàm đã viết thành một pipeline cho một ngày sản xuất giả lập: ERP đổ đơn → clean → object → QC giữ lô qua agent → KPI đọc từ materialization. Khi chạy được trọn vòng, bạn đã có xương sống của MISSION.</p>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính: <a href="https://www.palantir.com/docs/foundry/agent-studio/tools/">Chatbot Studio · Tools</a>. Sau đó: <a href="https://www.palantir.com/docs/foundry/aip-evals/overview/">AIP Evals</a>.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/rdf-vs-palantir.html">Đối chiếu RDF/OWL ↔ Palantir</a> · <a href="../index.html">Mục lục khoá</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ? Hỏi Claude trong phiên học. Khi bắt tay vào dự án tổng kết, mang thiết kế tới để cùng rà.</div>
+
+<nav class="lesson-nav">
+  <a href="0008-security.html">← 0008 · Security</a>
+  <a href="../index.html">Mục lục khoá</a>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>
