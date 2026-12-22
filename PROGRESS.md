@@ -18,11 +18,12 @@
 |---|---|---|---|---|
 | Giai đoạn 0 | Khung tư duy: ontology vs taxonomy/schema/vocabulary, chọn scope | Đang dạy lý thuyết | `notes/giai-doan-0.md` | — |
 | Tuần 1 | RDF/OWL nền tảng, Protégé, class/property/restriction/cardinality, OWA, UNA, defined class | Đã kiểm tra (test) | `notes/tuan-01/` (10 file theo chủ đề, xem `00-tong-quan.md`) — bài tập 16 bước đã hoàn thành | `notes/tests/tuan-01-test.md` |
-| Tuần 2 | Methodology, Competency Questions, reuse GS1/ISA-95 | Tài liệu đã soạn (chưa học) | `notes/tuan-02/` (7 file, xem `00-tong-quan.md`) | — |
-| Tuần 3 | Lập trình hóa Python (rdflib, owlready2, SPARQL) | Tài liệu đã soạn (chưa học) | `notes/tuan-03/` (7 file) | — |
-| Tuần 4 | Triple store / Graph DB | Tài liệu đã soạn (chưa học) | `notes/tuan-04/` (8 file) | — |
-| Tuần 5 | Tích hợp AI (GraphRAG, LLM extraction) | Tài liệu đã soạn (chưa học) | `notes/tuan-05/` (9 file) | — |
-| Tuần 6 | Validation (SHACL), versioning, đánh giá | Tài liệu đã soạn (chưa học) | `notes/tuan-06/` (6 file) | — |
+| Tuần 2 | Methodology, Competency Questions, reuse GS1/ISA-95 | Hoàn thành (tự báo cáo) | `notes/tuan-02/` (7 file, xem `00-tong-quan.md`) | — |
+| Tuần 3 | Lập trình hóa Python (rdflib, owlready2, SPARQL) | Hoàn thành (tự báo cáo) | `notes/tuan-03/` (7 file) | — |
+| Tuần 4 | Triple store / Graph DB | Hoàn thành (tự báo cáo) | `notes/tuan-04/` (8 file) | — |
+| Tuần 5 | Tích hợp AI (GraphRAG, LLM extraction) | Hoàn thành (tự báo cáo) | `notes/tuan-05/` (9 file) | — |
+| Tuần 6 | Validation (SHACL), versioning, đánh giá | Hoàn thành (tự báo cáo) | `notes/tuan-06/` (6 file) | — |
+| Palantir | Data layer → ontology → action/AI kiểu Foundry, tự dựng bằng mã nguồn mở | Đang dạy lý thuyết (bài 0001) | `notes/palantir/` (workspace `/teach`; tiến độ chi tiết ở `learning-records/`) | Quiz trong từng bài |
 
 ---
 
@@ -49,3 +50,4 @@
 
 - 2026-11-11 — Khởi tạo file. Giai đoạn 0 + Tuần 1 đã dạy lý thuyết, đang chờ phản hồi bài tập.
 - 2026-11-11 — Tuần 1 hoàn thành, test đã tạo. Theo yêu cầu người dùng, soạn sẵn toàn bộ tài liệu Tuần 2-6 (`notes/tuan-02/` đến `notes/tuan-06/`, tổng 37 file) dù chưa bắt đầu dạy — không cần đợi tuần trước xong mới soạn tuần sau. Thêm `notes/README.md` làm mục lục tổng. Thống nhất quy tắc: người dùng tự báo tiến độ + đặt câu hỏi trong phạm vi đã xác nhận học, Claude canh giải thích đúng trình độ dựa trên bảng tiến độ này (không suy ra "đã học" chỉ vì tài liệu tồn tại).
+- 2026-12-22 — Người dùng tự báo đã làm hết thực hành Tuần 2-6 (chưa có test cho các tuần này). Bắt đầu phần Palantir bằng skill `/teach` tại `notes/palantir/`: mission = tự dựng kiến trúc kiểu Foundry bằng mã nguồn mở với dữ liệu mẫu. Bài 0001 (một dòng = một object, primary key) đã soạn, chờ người dùng làm quiz + thực hành PK check.

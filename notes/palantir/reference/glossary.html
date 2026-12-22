@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Glossary · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Reference · Glossary</div>
+  <h1>Thuật ngữ</h1>
+  <p class="subtitle">Giữ nguyên thuật ngữ Palantir bằng tiếng Anh. Cột "Gần với RDF" chỉ là điểm neo để nhớ, không phải tương đương hoàn toàn. Thuật ngữ mới được thêm sau mỗi bài.</p>
+</header>
+
+<h2>Luồng tổng thể</h2>
+<div class="flow">
+  <span>Source systems</span><i>→</i><span>Connectors</span><i>→</i><span>Datasets</span><i>→</i><span>Transforms</span><i>→</i><span>Clean datasets</span><i>→</i><span class="hl">Ontology</span><i>→</i><span>Applications</span><i>→</i><span>Actions</span><i>→</i><span>Writeback</span>
+</div>
+<p class="cite">Theo <a href="https://www.palantir.com/docs/foundry/getting-started/foundry-platform-summary-llm/">Foundry platform summary for LLMs</a>.</p>
+
+<h2>Data → Ontology <span class="cite">(bài <a href="../lessons/0001-mot-dong-mot-object.html">0001</a>)</span></h2>
+<dl class="glossary">
+  <dt>Ontology (Palantir)</dt>
+  <dd>Lớp vận hành mô hình hoá thực thể, quan hệ và quyết định của doanh nghiệp. Palantir viết rõ: "The Ontology is not a semantic layer." <em>Gần với RDF:</em> ontology + knowledge graph, nhưng thêm action và writeback.</dd>
+
+  <dt>Dataset / Clean dataset</dt>
+  <dd>Bảng dữ liệu trong data layer. Dataset thô được transform thành clean dataset trước khi đưa vào Ontology.</dd>
+
+  <dt>Object type</dt>
+  <dd>"The schema definition of a real-world entity or event." Có thể là thực thể (Style) hoặc sự kiện (QCInspection). <em>Gần với RDF:</em> <code>owl:Class</code>.</dd>
+
+  <dt>Object</dt>
+  <dd>Một instance của object type. One row = one object. <em>Gần với RDF:</em> individual.</dd>
+
+  <dt>Property</dt>
+  <dd>Đặc điểm của object; mỗi cột của dataset map thành một property. <em>Gần với RDF:</em> data property.</dd>
+
+  <dt>Backing datasource</dt>
+  <dd>Dataset (hoặc nguồn khác) cung cấp các dòng để tạo object. Một datasource chỉ back được một object type. Object type có thể không có datasource nếu mọi object đều được tạo qua action.</dd>
+
+  <dt>Primary key</dt>
+  <dd>Property có giá trị unique cho mỗi object, nên deterministic (ghép từ cột, không dùng số thứ tự dòng hay giá trị random). Kiểu hợp lệ: String, Integer, Short. <em>Gần với RDF:</em> IRI của individual.</dd>
+
+  <dt>Title key</dt>
+  <dd>Property dùng làm tên hiển thị của object. <em>Gần với RDF:</em> <code>rdfs:label</code>.</dd>
+
+  <dt>Foreign key</dt>
+  <dd>Property trên một object type lưu giá trị primary key của object type khác; dùng để tạo link 1:N.</dd>
+
+  <dt>Link type</dt>
+  <dd>Định nghĩa quan hệ giữa hai object type. 1:N qua foreign key; M:N qua join table. <em>Gần với RDF:</em> <code>owl:ObjectProperty</code>.</dd>
+
+  <dt>Join table</dt>
+  <dd>Dataset chứa các cặp primary key của hai bên, dùng cho link M:N.</dd>
+
+  <dt>Object Storage V2 (OSv2) · Funnel</dt>
+  <dd>OSv2 là nơi lưu và index object. Funnel là pipeline nạp dữ liệu từ datasource vào đó; trên OSv2, primary key trùng làm Funnel lỗi và build thất bại.</dd>
+</dl>
+
+<p class="cite">Nguồn: <a href="https://www.palantir.com/docs/foundry/object-link-types/object-types-overview/">Object types overview</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/create-object-type/">Create an object type</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/properties-overview/">Properties overview</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/create-link-type/">Create a link type</a></p>
+</main>
+</body>
+</html>

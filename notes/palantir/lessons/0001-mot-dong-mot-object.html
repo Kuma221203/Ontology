@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>0001 · Một dòng = một object · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Bài 0001 · Data → Ontology</div>
+  <h1>Một dòng = một object</h1>
+  <p class="subtitle">Cách một bảng dữ liệu của nhà máy trở thành object trong Ontology, và vì sao primary key là quyết định quan trọng nhất của data layer.</p>
+</header>
+
+<p class="goal"><strong>Học xong bài này bạn làm được:</strong> nhìn một bảng ERP/Excel và chọn primary key đúng cho object type, rồi viết một hàm Python kiểm tra key đó trước khi đưa dữ liệu vào ontology.</p>
+
+<h2>1. Ontology nằm ở đâu trong luồng dữ liệu</h2>
+
+<p>Palantir mô tả luồng chuẩn của Foundry như sau:</p>
+<div class="flow">
+  <span>Source systems</span><i>→</i><span>Connectors</span><i>→</i><span>Datasets</span><i>→</i><span>Transforms</span><i>→</i><span>Clean datasets</span><i>→</i><span class="hl">Ontology</span><i>→</i><span>Applications</span><i>→</i><span>Actions</span><i>→</i><span>Writeback</span>
+</div>
+<p class="cite"><a href="https://www.palantir.com/docs/foundry/getting-started/foundry-platform-summary-llm/">Foundry platform summary for LLMs</a></p>
+
+<p>Ontology không đọc thẳng từ ERP. Nó đọc từ <strong>clean dataset</strong>, tức bảng đã qua transform. Cũng trang đó viết: <em>"The Ontology is not a semantic layer"</em>. Nó được thiết kế để biểu diễn các <em>quyết định</em> của doanh nghiệp. Bài này dạy mắt xích đầu tiên: clean dataset trở thành object như thế nào.</p>
+
+<h2>2. Quy tắc nền: one row = one object</h2>
+
+<p>Palantir định nghĩa object type là <em>"the schema definition of a real-world entity or event"</em>. Đó có thể là một thực thể bền vững (một <code>Style</code>), hoặc một <strong>sự kiện</strong> (một lần <code>QCInspection</code>). <span class="cite">(<a href="https://www.palantir.com/docs/foundry/object-link-types/object-types-overview/">Object types overview</a>)</span></p>
+
+<p>Khi gắn một dataset làm <strong>backing datasource</strong> cho object type: mỗi <strong>dòng</strong> thành một object, mỗi <strong>cột</strong> thành một property. <span class="cite">(<a href="https://www.palantir.com/docs/foundry/getting-started/foundry-platform-summary-llm/">platform summary</a>)</span></p>
+
+<details class="recall">
+  <summary>Tự nhớ lại trước khi đọc tiếp: ở Tuần 1, bạn đặt tên cho một individual như <code>PO-2026-0001</code> bằng gì, và điều gì xảy ra nếu hai nguồn dữ liệu đặt hai tên khác nhau cho cùng một đơn hàng?</summary>
+  <p>Bằng <strong>IRI</strong>, ví dụ <code>:PO-2026-0001</code>. Vì OWL không giả định Unique Name Assumption, hai IRI khác nhau <em>có thể</em> là cùng một thực thể, và cần <code>owl:sameAs</code> để hợp nhất. Palantir giải quyết cùng bài toán theo hướng ngược lại: bắt buộc mỗi object có <strong>một primary key duy nhất</strong>, và kiểm tra cứng khi nạp dữ liệu.</p>
+</details>
+
+<h2>3. Primary key: bốn quy tắc</h2>
+
+<p>Theo trang <a href="https://www.palantir.com/docs/foundry/object-link-types/create-object-type/">Create an object type</a> và <a href="https://www.palantir.com/docs/foundry/object-link-types/properties-overview/">Properties overview</a>:</p>
+
+<ol>
+  <li><strong>Unique.</strong> <em>"Every object must have a unique value for this property."</em> Trên Object Storage V2, <em>"a duplicate primary key will cause Funnel batch pipeline errors leading to a build failure."</em> Funnel là pipeline nạp dữ liệu vào ontology. Dòng trùng key không bị gộp lặng lẽ mà làm hỏng cả lần nạp.</li>
+  <li><strong>Deterministic.</strong> Key nên được tạo ra giống hệt nhau mỗi lần chạy pipeline: <em>"Avoid using numbered row or random key generation."</em> Nếu key đổi sau mỗi build, <em>"edits can be lost and links may disappear."</em></li>
+  <li><strong>Đúng kiểu.</strong> String, Integer, Short dùng được. Date, Timestamp, Boolean, Byte, Long thì không nên. Float/Double/Decimal, Array, Struct, Geo không được phép.</li>
+  <li><strong>Một datasource, một object type.</strong> <em>"A single datasource can only be used to back one object type."</em></li>
+</ol>
+
+<p>Ngoài ra có <strong>title key</strong>: <em>"the property that acts as a display name"</em>, giống vai trò của <code>rdfs:label</code>.</p>
+
+<div class="aside">Vì sao deterministic quan trọng đến vậy? Ở bài sau bạn sẽ thấy user edit (ví dụ tổ trưởng sửa trạng thái một lô) được ghép với dữ liệu nguồn <em>theo primary key</em>. Key đổi thì edit trở thành mồ côi.</div>
+
+<h2>4. Ví dụ: bảng đơn hàng từ ERP</h2>
+
+<p>File export <code>erp_production_orders.csv</code>:</p>
+<table>
+  <tr><th>row_id</th><th>po_no</th><th>style_code</th><th>qty</th><th>ship_date</th></tr>
+  <tr><td>1</td><td>PO-26-0412</td><td>ST-A123</td><td>1200</td><td>2027-01-15</td></tr>
+  <tr><td>2</td><td>PO-26-0413</td><td>ST-A123</td><td>800</td><td>2027-01-20</td></tr>
+  <tr><td>3</td><td>PO-26-0414</td><td>ST-B550</td><td>2500</td><td>2027-02-01</td></tr>
+</table>
+
+<table>
+  <tr><th>Quyết định</th><th>Lựa chọn</th><th>Lý do</th></tr>
+  <tr><td>Object type</td><td><code>ProductionOrder</code></td><td>Mỗi dòng là một đơn hàng.</td></tr>
+  <tr><td>Primary key</td><td class="pk"><code>po_no</code> (String)</td><td>Mã nghiệp vụ, unique, không đổi giữa các lần export. <code>row_id</code> chỉ là số thứ tự dòng: sắp xếp lại file là đổi.</td></tr>
+  <tr><td>Title key</td><td><code>po_no</code></td><td>Người dùng nhà máy gọi đơn bằng mã này.</td></tr>
+  <tr><td>Link</td><td><code>style_code</code> → <code>Style</code></td><td>Một Style có nhiều PO: link 1:N, với <code>style_code</code> là <strong>foreign key</strong> trỏ tới primary key của <code>Style</code>.</td></tr>
+</table>
+<p class="cite">Foreign key: <em>"The foreign key property of one object type must refer to the primary key property of the other object type."</em> Quan hệ M:N thì cần một join table riêng. (<a href="https://www.palantir.com/docs/foundry/object-link-types/create-link-type/">Create a link type</a>)</p>
+
+<h2>5. Luyện tập</h2>
+
+<div class="quiz" data-key="2,0,3,2,1,0">
+  <div class="q">
+    <p><strong>1.</strong> Bảng <code>qc_inspections</code> từ Excel có các cột <code>stt</code> (số thứ tự dòng), <code>lot_no</code>, <code>inspected_at</code>, <code>inspector</code>, <code>defect_count</code>. Một lô có thể được kiểm nhiều lần. Primary key nào hợp lý nhất?</p>
+    <div class="opts">
+      <button>Dùng cột stt có sẵn</button>
+      <button>Sinh UUID mới mỗi build</button>
+      <button>Ghép lot_no và inspected_at lại</button>
+      <button>Chỉ dùng riêng cột lot_no</button>
+    </div>
+    <div class="why"><code>stt</code> đổi khi sắp xếp hoặc xoá dòng, nên không deterministic. UUID random cũng vậy, và làm mất edits cùng link. <code>lot_no</code> trùng vì một lô được kiểm nhiều lần, nên build sẽ lỗi. Ghép <code>lot_no|inspected_at</code> thành String vừa unique vừa tái tạo được.</div>
+  </div>
+
+  <div class="q">
+    <p><strong>2.</strong> Trên Object Storage V2, nếu backing dataset có hai dòng cùng primary key thì điều gì xảy ra?</p>
+    <div class="opts">
+      <button>Funnel lỗi, build thất bại</button>
+      <button>Tự gộp thành một object</button>
+      <button>Chỉ giữ lại dòng mới</button>
+      <button>Tạo hai object trùng khóa</button>
+    </div>
+    <div class="why">Tài liệu ghi rõ: duplicate primary key gây lỗi Funnel batch pipeline dẫn đến build failure. Vì vậy cần kiểm tra key <em>trước</em> khi nạp, ở bước transform.</div>
+  </div>
+
+  <div class="q">
+    <p><strong>3.</strong> <code>ProductionOrder</code> có cột <code>style_code</code>; object type <code>Style</code> có primary key <code>style_code</code>. Một Style có nhiều PO. Nên tạo link thế nào?</p>
+    <div class="opts">
+      <button>Cần join table riêng biệt</button>
+      <button>Gộp Style vào ProductionOrder luôn</button>
+      <button>Bắt buộc object trung gian</button>
+      <button>Dùng style_code làm foreign key</button>
+    </div>
+    <div class="why">Quan hệ 1:N dùng foreign key trỏ tới primary key của phía "một". Join table chỉ cần cho M:N, ví dụ PO ↔ Material trong BOM.</div>
+  </div>
+
+  <div class="q">
+    <p><strong>4.</strong> Bạn muốn có hai object type <code>ProductionOrder</code> và <code>OrderForPlanning</code> cùng lấy dữ liệu từ dataset <code>erp_po_clean</code>. Cách nào đúng?</p>
+    <div class="opts">
+      <button>Trỏ cả hai vào erp_po_clean</button>
+      <button>Dùng title key khác nhau</button>
+      <button>Mỗi loại cần dataset riêng</button>
+      <button>Đổi kiểu primary key khác</button>
+    </div>
+    <div class="why">Một datasource chỉ back được một object type. Muốn có hai object type thì tách thành hai dataset đầu ra từ transform.</div>
+  </div>
+
+  <div class="q">
+    <p><strong>5.</strong> Trong RDF/OWL (Tuần 1), thứ đóng vai trò giống primary key nhất là gì?</p>
+    <div class="opts">
+      <button>rdfs:label của mỗi cá thể</button>
+      <button>IRI định danh của cá thể</button>
+      <button>owl:Class chứa các cá thể</button>
+      <button>Giá trị của data property</button>
+    </div>
+    <div class="why">IRI định danh duy nhất một individual. <code>rdfs:label</code> giống <em>title key</em> hơn. Khác biệt: OWL cho phép hai IRI cùng chỉ một thực thể, còn Palantir buộc unique và báo lỗi cứng.</div>
+  </div>
+
+  <div class="q">
+    <p><strong>6.</strong> Cột nào <em>không được phép</em> làm primary key vì kiểu dữ liệu?</p>
+    <div class="opts">
+      <button>Cột Double chứa định mức</button>
+      <button>Cột String chứa mã PO</button>
+      <button>Cột Integer chứa mã chuyền</button>
+      <button>Cột Short chứa số tổ</button>
+    </div>
+    <div class="why">Float, Double, Decimal không được làm primary key. String, Integer, Short đều hợp lệ.</div>
+  </div>
+</div>
+
+<h2>6. Thực hành: viết "PK check" đầu tiên cho data layer</h2>
+
+<p>Trong hệ thống tự dựng, chưa có Funnel nào chặn giúp bạn. Bạn cần tự đặt chốt kiểm tra ở bước transform, trước khi dữ liệu thành object. Lưu dữ liệu sau thành <code>qc_inspections.csv</code>:</p>
+
+<pre><code>stt,lot_no,inspected_at,inspector,defect_count
+1,LOT-A123-01,2026-12-01T08:15:00,Lan,2
+2,LOT-A123-01,2026-12-01T14:40:00,Hùng,0
+3,LOT-A123-02,2026-12-01T09:05:00,Lan,1
+4,LOT-A123-02,2026-12-01T09:05:00,Lan,1
+5,LOT-B550-01,2026-12-02T10:30:00,Mai,3</code></pre>
+
+<p>Viết bằng pandas:</p>
+<ol>
+  <li><code>build_pk(df)</code>: thêm cột <code>pk = lot_no + "|" + inspected_at</code>.</li>
+  <li><code>check_primary_key(df, col="pk")</code>: trả về các dòng có key trùng. Nếu có, <code>raise ValueError</code> và in ra số key trùng.</li>
+  <li>Chạy trên file trên. Sau đó quyết định: dòng 4 nên xử lý thế nào ở transform, và vì sao không được chỉ "lấy dòng cuối"?</li>
+</ol>
+
+<details class="recall">
+  <summary>Kết quả mong đợi (mở sau khi tự làm)</summary>
+  <p>Có <strong>1</strong> key trùng: <code>LOT-A123-02|2026-12-01T09:05:00</code> (dòng 3 và 4). Hai dòng giống hệt nhau ở mọi cột trừ <code>stt</code>, nên nhiều khả năng là copy-paste trong Excel. Cách xử lý ở transform: bỏ dòng trùng <em>hoàn toàn</em> (so mọi cột trừ <code>stt</code>), rồi chạy lại check.</p>
+  <p>Nếu hai dòng cùng key nhưng <code>defect_count</code> khác nhau, đó là <strong>xung đột dữ liệu thật</strong>. Phải dừng pipeline và báo cho người phụ trách QC, không tự chọn một dòng. Chọn bừa nghĩa là ontology nói sai về một lô hàng.</p>
+<pre><code>import pandas as pd
+
+def build_pk(df):
+    return df.assign(pk=df["lot_no"] + "|" + df["inspected_at"])
+
+def check_primary_key(df, col="pk"):
+    dup = df[df.duplicated(col, keep=False)]
+    if not dup.empty:
+        raise ValueError(f"{dup[col].nunique()} primary key trùng:\n{dup}")
+    return df
+
+df = build_pk(pd.read_csv("qc_inspections.csv"))
+clean = df.drop_duplicates(subset=[c for c in df.columns if c != "stt"])
+check_primary_key(clean)   # qua; check_primary_key(df) thì raise</code></pre>
+</details>
+
+<p>Bài làm của bạn chính là phiên bản tối giản của bước <em>Transforms → Clean datasets</em> trong luồng ở mục 1.</p>
+
+<h2>Đọc thêm</h2>
+<p>Nguồn chính nên đọc: <a href="https://www.palantir.com/docs/foundry/object-link-types/create-object-type/">Create an object type</a>, phần Primary key và Title key. Sau đó lướt <a href="https://www.palantir.com/docs/foundry/getting-started/foundry-platform-summary-llm/">Foundry platform summary for LLMs</a> để thấy bức tranh toàn hệ thống.</p>
+<p>Tra nhanh: <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/primary-key-checklist.html">Checklist primary key</a></p>
+
+<div class="ask">Có chỗ nào chưa rõ, hoặc muốn áp ngay vào một bảng thật của nhà máy? Cứ hỏi Claude trong phiên học, kể cả câu hỏi "ngớ ngẩn". Khi làm xong phần thực hành, hãy dán kết quả hoặc code để được nhận xét.</div>
+
+<nav class="lesson-nav">
+  <span></span>
+  <span>Bài tiếp (dự kiến): Dataset có version: transaction, snapshot vs append</span>
+</nav>
+</main>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

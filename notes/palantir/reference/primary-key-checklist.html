@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Checklist primary key · Palantir Ontology cho nhà máy may</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main>
+<header class="lesson-head">
+  <div class="kicker">Reference · Checklist</div>
+  <h1>Chọn primary key cho backing dataset</h1>
+  <p class="subtitle">Dùng mỗi khi biến một bảng thành object type. Từ bài <a href="../lessons/0001-mot-dong-mot-object.html">0001</a>.</p>
+</header>
+
+<table>
+  <tr><th>#</th><th>Câu hỏi</th><th>Nếu "không"</th></tr>
+  <tr><td>1</td><td>Mỗi dòng có đúng là <strong>một</strong> thực thể hoặc sự kiện không?</td><td>Transform lại (group, explode) cho tới khi one row = one object.</td></tr>
+  <tr><td>2</td><td>Cột (hoặc tổ hợp cột) có <strong>unique</strong> trên toàn bảng không?</td><td>Tìm thêm cột để ghép, hoặc dedup dòng trùng ở transform. Trên OSv2, trùng key thì build thất bại.</td></tr>
+  <tr><td>3</td><td>Key có <strong>deterministic</strong> không, tức chạy lại pipeline vẫn ra đúng giá trị cũ?</td><td>Bỏ số thứ tự dòng, UUID random, <code>now()</code>. Key đổi giữa các build làm mất edits và link.</td></tr>
+  <tr><td>4</td><td>Kiểu dữ liệu có hợp lệ không?</td><td>Dùng String, Integer hoặc Short. Date/Timestamp/Boolean/Byte/Long không nên dùng; Float/Double/Decimal, Array, Struct, Geo không được dùng.</td></tr>
+  <tr><td>5</td><td>Key có ổn định theo thời gian không, tức nghiệp vụ không đổi mã sau khi tạo?</td><td>Đổi primary key về sau buộc phải xoá toàn bộ edits.</td></tr>
+  <tr><td>6</td><td>Datasource này đã back object type khác chưa?</td><td>Một datasource chỉ back một object type; tạo dataset riêng.</td></tr>
+</table>
+
+<h3>Mẫu ghép key (string)</h3>
+<pre><code>pk = lot_no + "|" + inspected_at.isoformat()   # QCInspection
+pk = po_no                                       # ProductionOrder (mã nghiệp vụ đã unique)
+pk = style_code + "|" + color + "|" + size       # SKU</code></pre>
+
+<p class="cite">Nguồn: <a href="https://www.palantir.com/docs/foundry/object-link-types/create-object-type/">Create an object type</a> · <a href="https://www.palantir.com/docs/foundry/object-link-types/properties-overview/">Properties overview</a></p>
+</main>
+</body>
+</html>
